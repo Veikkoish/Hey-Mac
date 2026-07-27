@@ -1,0 +1,177 @@
+# Hey Mac - iOS Desk Assistant
+
+Real-time facial expression animation system for iPhone X running as a miniature iMac G4 desk assistant.
+
+## Target hardware
+
+**iPhone Xs running iOS 18.7.7.** iPhone-only, landscape-only. Xcode deployment target is iOS 18.6.
+(iPhone Xs, not iPhone X — the X cannot go past iOS 16.)
+
+## Project Structure
+
+```
+ios/
+├── HeyMac.xcodeproj
+├── Info.plist                      # App configuration (GENERATE_INFOPLIST_FILE is NO)
+├── HeyMac/
+│   ├── Models/
+│   │   ├── Expression.swift        # Data models
+│   │   └── ExpressionManager.swift # State machine
+│   ├── Services/
+│   │   ├── ClaudeAPIClient.swift
+│   │   ├── SpeechRecognizer.swift  # SFSpeechRecognizer + AVAudioEngine
+│   │   └── SpeechSynthesizer.swift
+│   ├── Config/
+│   │   └── AppConfig.swift         # Model + Secrets.plist loader
+│   ├── ViewModels/
+│   │   └── AssistantViewModel.swift
+│   ├── Views/
+│   │   └── AnimationPlayer.swift   # Video player component
+│   ├── ContentView.swift           # Main UI
+│   └── HeyMacAppApp.swift          # App entry point
+└── README.md
+```
+
+Animation assets are not stored here. `../animations/assets/videos/` and
+`../animations/assets/animations_manifest.json` are pulled into the app bundle as folder
+references, so regenerating them is picked up automatically on the next build.
+
+## Features
+
+- **Expression States**: Neutral, Smiley, Questioning
+- **Smooth Transitions**: Morphing animations between expressions
+- **Idle Loops**: Seamless looping animations for each state
+- **State Machine**: Queue-based transition management
+- **30fps Playback**: Smooth H.265 video playback
+
+## Setup
+
+### 1. Regenerate animations (optional)
+
+```bash
+cd ../animations
+./.venv/bin/python generate_all_assets.py
+```
+
+See the root `README.md` for creating the venv. Output goes to `../animations/assets/` and is
+bundled on the next build.
+
+### 2. Open in Xcode
+
+Open `HeyMac.xcodeproj`. Nothing else to configure — sources are a synchronized folder group and
+the animation assets are already wired into Copy Bundle Resources.
+
+### 3. Target configuration (already set)
+
+- Deployment Target: iOS 18.6
+- Device: iPhone Xs on iOS 18.7.7, landscape only, iPhone-only
+- Bundle Identifier: `Veikko.HeyMac`
+
+### 4. API keys
+
+Put keys in `ios/.env` (gitignored). Do not enter them in the app UI.
+
+```bash
+cd ios
+cp .env.example .env
+# edit .env and set:
+# ANTHROPIC_API_KEY=sk-ant-...   # required (Claude)
+# OPENAI_API_KEY=sk-...          # recommended (natural TTS via gpt-4o-mini-tts)
+```
+
+Without `OPENAI_API_KEY`, speech falls back to Apple's local `AVSpeechSynthesizer`
+(often a robotic compact voice on the simulator).
+
+The build (`./run.sh` or Xcode) runs `scripts/generate_secrets.sh`, which writes
+`HeyMac/Config/Secrets.plist` into the app bundle. Claude model: **claude-haiku-4-5**.
+
+Smoke-test Claude without launching the app:
+
+```bash
+cd ios
+python3 scripts/smoke_test_claude.py
+```
+
+### 5. Build and Run
+
+```bash
+cd ios
+./run.sh
+```
+
+Or open `HeyMac.xcodeproj` in Xcode. Real device recommended for performance testing.
+
+## Architecture
+
+### Expression Manager
+
+The `ExpressionManager` class manages:
+- Current expression state
+- Transition queue (prevents interruption during transitions)
+- Animation playback coordination
+- Manifest loading and animation lookup
+
+### Animation System
+
+**Idle Loops** (2.5 seconds):
+- Seamless looping animations
+- Fully drawn expression that repeats
+
+**Transitions** (0.5 seconds):
+- Morphing animation between two states
+- Uses interpolation of facial feature positions
+
+**State Machine Logic**:
+1. User requests expression change
+2. If transitioning, queue the request
+3. Play transition animation
+4. Switch to target state's idle loop
+5. Process queued requests if any
+
+## Usage
+
+### Manual Control
+
+Tap the buttons at the bottom to switch expressions:
+- 🙂 Smiley
+- 😐 Neutral
+- 🤔 Questioning
+
+### API Control (Future)
+
+Add HTTP server to accept expression change requests from Home Assistant or other services.
+
+## Technical Details
+
+- **Resolution**: 2436×1126 (iPhone X landscape)
+- **Frame Rate**: 30fps
+- **Format**: H.265/MP4 (iOS optimized)
+- **Animation Drawing**: Variable stroke width (tapered effect)
+- **Background**: iMac G4 photo background
+
+## Development Notes
+
+### Adding New Expressions
+
+1. Define state in `animations/face_states.py`
+2. Add to `ALL_STATES` dictionary
+3. Run `generate_all_assets.py`
+4. Add case to `ExpressionState` enum in Swift
+5. Update UI with new button
+
+### Optimizing Performance
+
+- Reduce resolution for smoother playback
+- Lower frame rate to 24fps
+- Use PNG sequences instead of H.265 if video decoding is slow
+- Pre-load next transition animation
+
+## Future Enhancements
+
+- [ ] HTTP API for remote control
+- [ ] Home Assistant integration
+- [ ] More expressions (thinking, confused, excited)
+- [ ] Voice-triggered expressions
+- [ ] Servo control for screen tilt
+- [ ] Wake word detection
+
