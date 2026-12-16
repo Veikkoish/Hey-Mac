@@ -2,7 +2,10 @@
 
 ## Commit policy
 
-After every major feature or phase, verify the changes and commit them separately.
+Commit at the end of a phase or when a substantial feature has been tested and
+we're happy with it. Group related implementation, tests, documentation and
+polish into one commit. Leave individual edits and feedback rounds uncommitted
+until that milestone, unless Veikko explicitly requests a commit.
 Keep commit messages short, all lowercase and focused on what was implemented.
 Use Veikko Kurki’s configured Git identity as the sole author and committer.
 Do not add assistant or agent credits, co-author trailers or contributor entries.

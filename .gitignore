@@ -6,7 +6,11 @@ venv/
 __pycache__/
 *.py[cod]
 .env
-ios/.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision
+*.p8
 ios/HeyMac/Config/Secrets.plist
 
 # Xcode
@@ -16,6 +20,8 @@ DerivedData/
 xcuserdata/
 *.moved-aside
 *.hmap
+*.xcresult/
+*.xcarchive/
 *.ipa
 *.dSYM.zip
 *.dSYM
@@ -28,7 +34,11 @@ animations/assets/frames/
 animations/frames/
 animations/archive/
 
-# Blender working files and heavy outputs
-*.blend1
+# Blender projects, downloaded assets and renders stay local.
+*.blend
+*.blend[0-9]*
+*.blend@
+hardware/Assets/
 hardware/Renders/
-hardware/Exports/
+hardware/Exports/*
+!hardware/Exports/*.stl

@@ -1,0 +1,6 @@
+# Python 3.11
+# Also requires two native binaries not installable via pip:
+#   ffmpeg  (frame sequences -> H.265 video)  brew install ffmpeg
+#   cairo   (CairoSVG backend)                brew install cairo
+Pillow==12.3.0
+CairoSVG==2.9.0
