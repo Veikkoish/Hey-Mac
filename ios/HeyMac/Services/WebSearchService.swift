@@ -5,6 +5,15 @@ actor WebSearchService {
     private let apiKey: String
     private let endpoint = URL(string: "https://api.tavily.com/search")!
 
+    #if DEBUG
+    private var fixture: ServiceFixture?
+
+    init(fixture: ServiceFixture) {
+        self.apiKey = "fixture"
+        self.fixture = fixture
+    }
+    #endif
+
     init(apiKey: String) {
         self.apiKey = apiKey
     }
@@ -35,7 +44,16 @@ actor WebSearchService {
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response): (Data, URLResponse)
+        #if DEBUG
+        if let fixture {
+            (data, response) = try await fixture.data(for: request)
+        } else {
+            (data, response) = try await URLSession.shared.data(for: request)
+        }
+        #else
+        (data, response) = try await URLSession.shared.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse else {
             throw WebSearchError.invalidResponse
         }

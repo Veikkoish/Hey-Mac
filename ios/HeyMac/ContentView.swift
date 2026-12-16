@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var expressionManager = ExpressionManager()
     @StateObject private var assistant = AssistantViewModel()
 
@@ -14,56 +15,48 @@ struct ContentView: View {
             // Side panel + face shift only when there's a real question or a reply —
             // not for wake-word-only (transcript stays empty while the face animates).
             let showSidePanel = showTranscript || !assistant.response.isEmpty
-            VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 10) {
-                    statusChip
-                    #if DEBUG
-                    Text("Claude 4.5 Haiku")
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.7))
-                    Text(assistant.speechSynthesizer.voiceDescription)
-                        .font(.caption2)
-                        .foregroundColor(
-                            assistant.speechSynthesizer.lastError == nil
-                                ? .white.opacity(0.7)
-                                : .orange.opacity(0.95)
-                        )
-                        .lineLimit(1)
-                    #endif
-                    Spacer(minLength: 0)
-                    #if DEBUG
-                    if assistant.isUITestFlow {
-                        Button("Next") { Task { await assistant.advanceUITest() } }
-                            .accessibilityIdentifier("advance")
-                    }
-                    #endif
-                    muteButton
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
+            // Disp-front.stl has a 123.6 × 59.2 mm opening. Leave additional
+            // clearance for rounded corners, the notch and mounting tolerance.
+            VStack(spacing: 6) {
                 GeometryReader { area in
-                    let panelWidth = min(area.size.width * 0.48, 340)
-                    let face = min(faceSize(for: geometry.size), area.size.height * 0.94,
-                                   area.size.width - (showSidePanel ? panelWidth + 16 : 0))
-                    HStack(spacing: 16) {
-                        faceView
-                            .frame(width: face, height: face)
-                            .blendMode(.screen)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Hey Mac face")
-                            .accessibilityIdentifier("face")
+                    let panelWidth = min(area.size.width * 0.49, 340)
+                    let available = area.size.width - (showSidePanel ? panelWidth + 16 : 0)
+                    // The smile ends at about 80% of the square artwork. Trim the
+                    // transparent space below it when placing the unmute button.
+                    let scale = assistant.isMuted ? 0.84 : 1.0
+                    let diameter = max(0, min(geometry.size.height * (assistant.isMuted ? 0.61 : 0.74),
+                                              area.size.height / scale, available))
+                    ZStack {
+                        faceControl(diameter: diameter, height: diameter * scale)
+                            .simultaneousGesture(muteHold)
+                            .offset(x: showSidePanel ? -(panelWidth + 16) / 2 : 0)
                         if showSidePanel {
                             dialogueSidePanel(showTranscript: showTranscript,
                                               maxHeight: area.size.height * 0.58)
                                 .frame(width: panelWidth)
+                                .simultaneousGesture(muteHold)
+                                .offset(x: (diameter + 16) / 2)
                                 .transition(.opacity)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(.easeInOut(duration: 0.35), value: showSidePanel)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: showSidePanel ? 0.35 : 0.75),
+                               value: showSidePanel)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
+                if assistant.isMuted {
+                    Button {
+                        Task { if assistant.isMuted { await assistant.toggleMute() } }
+                    } label: {
+                        Text("Muted · Tap to unmute")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
+                            .background(.black.opacity(0.35), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("unmute")
+                }
                 if let error = assistant.error {
                     Text(error)
                         .accessibilityIdentifier("error")
@@ -73,11 +66,40 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.red.opacity(0.8))
                         .cornerRadius(8)
+                        .simultaneousGesture(muteHold)
                         .padding(.horizontal, 24)
                         .padding(.bottom, 8)
                 }
             }
+            .frame(maxHeight: assistant.isMuted ? geometry.size.height * 0.66 : .infinity)
+            .padding(.top, assistant.isMuted ? 22 : 0)
+            .frame(maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: assistant.isMuted)
+            .overlay(alignment: .topTrailing) {
+                #if DEBUG
+                if assistant.isUITestFlow {
+                    Button("Next") { Task { await assistant.advanceUITest() } }
+                        .accessibilityIdentifier("advance")
+                        .accessibilityValue(assistant.uiTestProgress)
+                }
+                #endif
+            }
+            .padding(.horizontal, geometry.size.width * 0.09)
+            .padding(.vertical, geometry.size.height * 0.09)
         }
+        .background {
+            // Keep the full-screen hold target separate from the face's tap
+            // target, even when the face is the only accessible control.
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(muteHold)
+                .accessibilityHidden(true)
+        }
+        .ignoresSafeArea()
+        #if DEBUG
+        .opacity(ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] == "background" ? 0 : 1)
+        #endif
+        .persistentSystemOverlays(.hidden)
         .background {
             Image("G4Background")
                 .resizable()
@@ -89,6 +111,13 @@ struct ContentView: View {
             assistant.expressionManager = expressionManager
             Task { await assistant.startContinuousListening() }
         }
+    }
+
+    private var muteHold: some Gesture {
+        LongPressGesture(minimumDuration: 2, maximumDistance: 28)
+            .onEnded { _ in
+                Task { if !assistant.isMuted { await assistant.toggleMute() } }
+            }
     }
 
     private func dialogueSidePanel(showTranscript: Bool, maxHeight: CGFloat) -> some View {
@@ -155,44 +184,67 @@ struct ContentView: View {
         }
     }
 
-    private func faceSize(for size: CGSize) -> CGFloat {
-        min(size.width, size.height) * 0.7
-    }
-
-    private var statusChip: some View {
-        HStack(spacing: 8) {
-            Image(systemName: assistant.isMuted ? "mic.slash.fill" : assistant.state.iconName)
-                .font(.system(size: 14))
-            Text(assistant.isMuted ? "Muted" : assistant.state.displayText)
-                .font(.caption)
+    private func faceControl(diameter: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            faceView
+                .id(faceAssetName + (assistant.isSessionActive ? "-active" : "-idle"))
+                .transition(.opacity)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.black.opacity(0.55))
-        .foregroundColor(.white)
-        .cornerRadius(20)
-        .layoutPriority(1)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: assistant.isSessionActive)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: faceAssetName)
+        .blendMode(.screen)
+        .overlay {
+            if assistant.isMuted { Headphones() }
+        }
+        .frame(width: diameter, height: diameter)
+        .frame(height: height, alignment: .top)
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await assistant.wakeFromTap() } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(assistant.isMuted ? "Muted" : assistant.state.displayText)
-        .accessibilityIdentifier("status")
-    }
-
-    private var muteButton: some View {
-        Button {
-            Task { await assistant.toggleMute() }
-        } label: {
-            Image(systemName: assistant.isMuted ? "mic.slash.fill" : "mic.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 48, height: 48)
-                .background(
-                    Circle()
-                        .fill(assistant.isMuted ? Color.red.opacity(0.85) : Color.black.opacity(0.55))
-                )
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Hey Mac face")
+        .accessibilityIdentifier("face")
+        .accessibilityValue(assistant.isMuted ? "Muted" : assistant.state.displayText)
+        .accessibilityHint(assistant.isMuted ? "Use the button below to unmute" :
+            "Tap to listen. Hold anywhere for two seconds to mute.")
+        .accessibilityAction { Task { await assistant.wakeFromTap() } }
+        .accessibilityActions {
+            if !assistant.isMuted {
+                Button("Mute") { Task { await assistant.toggleMute() } }
+            }
         }
-        .accessibilityLabel(assistant.isMuted ? "Unmute microphone" : "Mute microphone")
-        .accessibilityIdentifier("mute")
-        .disabled(!assistant.hasAPIKey)
+    }
+}
+
+private struct Headphones: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let d = geometry.size.width
+            // Eyes are centered at 244/600 of the artwork height.
+            let cupY = 0.44 * d
+            let band = Path { path in
+                // Lift the shoulders above the brows without moving the cups.
+                path.move(to: CGPoint(x: 0.09 * d, y: cupY))
+                path.addCurve(to: CGPoint(x: 0.50 * d, y: 0.02 * d),
+                              control1: CGPoint(x: 0.09 * d, y: 0.14 * d),
+                              control2: CGPoint(x: 0.23 * d, y: 0.02 * d))
+                path.addCurve(to: CGPoint(x: 0.91 * d, y: cupY),
+                              control1: CGPoint(x: 0.77 * d, y: 0.02 * d),
+                              control2: CGPoint(x: 0.91 * d, y: 0.14 * d))
+            }
+            band.stroke(.white, lineWidth: 0.038 * d)
+            ForEach([0.09, 0.91], id: \.self) { x in
+                Capsule()
+                    .fill(.white)
+                    .frame(width: d * 0.13, height: d * 0.27)
+                    .overlay {
+                        Capsule().fill(.blue.opacity(0.35))
+                            .frame(width: d * 0.024, height: d * 0.14)
+                    }
+                    .position(x: x * d, y: cupY)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

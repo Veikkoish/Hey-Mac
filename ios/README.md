@@ -1,6 +1,6 @@
 # Hey Mac - iOS Desk Assistant
 
-Real-time facial expression animation system for iPhone X running as a miniature iMac G4 desk assistant.
+Real-time facial expression animation system for iPhone Xs running as a miniature iMac G4 desk assistant.
 
 ## Target hardware
 
@@ -133,12 +133,17 @@ The `ExpressionManager` class manages:
 
 ## Usage
 
-### Manual Control
+### Face controls
 
-Tap the buttons at the bottom to switch expressions:
-- 🙂 Smiley
-- 😐 Neutral
-- 🤔 Questioning
+Say “Hey Mac” or tap the face to start listening. Ask a question, then speak
+follow-ups during the 45-second session without repeating the wake word.
+Hold anywhere on the screen for two seconds to mute, including over a reply.
+Headphones appear and the conversation closes. Tap **Muted · Tap to unmute**
+to return to standby. Tapping the face while muted keeps the microphone off.
+
+The front shell opening in `hardware/Exports/Disp-front.stl` measures about
+123.6 × 59.2 mm. The layout reserves 9% on each side of the landscape screen
+for the bezel, corners and alignment. Only the background extends to the edges.
 
 ### API Control (Future)
 
@@ -188,11 +193,19 @@ Use `./ios/test.sh -only-testing:HeyMacUITests/HeyMacUITests/testConversation` f
 
 The Debug test runner sets HEYMAC_UI_TEST at launch. It substitutes utterances,
 search events, replies and permission outcomes, so tests require no keys, network or
-microphone. The Next button exists only in the flow scenario. Tests exercise SwiftUI,
-wake parsing, session transitions, reply cleanup, scrolling and the microphone button.
+microphone. The Next button appears only in scripted test flows. Tests exercise SwiftUI,
+wake parsing, session transitions, reply cleanup, scrolling and face gestures.
 They check element bounds and overlap, compare idle face captures with motion enabled
 and disabled, and keep screenshots under Xcode's Report navigator for visual review.
-The suite does not compare the whole screen to reference images.
+The suite checks element frames and compares the outer band of screenshots with
+a background-only launch. On the Xs it reserves 18 points inside the estimated
+physical opening on every side. The pixel check ignores the transient iOS home
+indicator. It assumes the phone is centered in the shell.
+
+Run `./ios/test.sh -only-testing:HeyMacUITests/ServiceFlowTests` to exercise
+disconnection, partial replies and late search results using synthetic responses.
+These tests use the real request and response parsers. The partial reply test
+splits a buffered message into two chunks in Debug.
 
 Before a release, check real microphone permissions, wake recognition, interruptions,
 audio playback and a live search on the intended device. The simulator fixtures

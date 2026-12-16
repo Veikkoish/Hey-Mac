@@ -4,7 +4,7 @@ import UIKit
 @MainActor
 final class HeyMacUITests: XCTestCase {
     private let app = XCUIApplication()
-    private let idle = "Say \"Hey Mac\""
+    private let idle = "Standby"
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id]
@@ -12,20 +12,24 @@ final class HeyMacUITests: XCTestCase {
 
     private func launch(_ scenario: String, large: Bool = false) {
         continueAfterFailure = false
+        BezelCheck.prepare(app)
         app.launchEnvironment["HEYMAC_UI_TEST"] = scenario
         if large {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         }
         app.launch()
-        XCTAssertTrue(element("status").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("face").waitForExistence(timeout: 10))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 
     private func check(_ label: String, panel: [String] = []) {
-        XCTAssertTrue(element("status").wait(for: \.label, toEqual: label, timeout: 5))
-        let bounds = app.frame.insetBy(dx: -1, dy: -1)
+        let state = NSPredicate(format: "value == %@", label)
+        let match = XCTNSPredicateExpectation(predicate: state, object: element("face"))
+        XCTAssertEqual(XCTWaiter.wait(for: [match], timeout: 5), .completed, label)
+        let bounds = BezelCheck.safeBounds(app.frame)
         var frames: [CGRect] = []
-        for id in ["status", "face", "mute"] + panel {
+        let extra = label == "Muted" ? ["unmute"] : []
+        for id in ["face"] + panel + extra {
             let item = element(id)
             XCTAssertTrue(item.exists, id)
             let frame = item.frame
@@ -34,16 +38,19 @@ final class HeyMacUITests: XCTestCase {
             XCTAssertFalse(frames.contains { $0.intersects(frame) }, "\(id) overlaps another element")
             frames.append(frame)
         }
-        XCTAssertGreaterThanOrEqual(element("mute").frame.width, 44)
-        XCTAssertGreaterThanOrEqual(element("mute").frame.height, 44)
+        XCTAssertFalse(element("mute").exists)
+        XCTAssertFalse(element("status").exists)
+        XCTAssertEqual(element("unmute").exists, label == "Muted")
         XCTAssertGreaterThan(element("face").frame.width, app.frame.height * 0.4)
         for id in ["transcript", "replyScroll", "error"] where !panel.contains(id) {
             XCTAssertFalse(element(id).exists, "Unexpected \(id)")
         }
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let capture = XCUIScreen.main.screenshot()
+        let shot = XCTAttachment(screenshot: capture)
         shot.name = label
         shot.lifetime = .keepAlways
         add(shot)
+        BezelCheck.check(app, shot: capture)
     }
 
     func testIdleFaceMovesAndRespectsReduceMotion() async throws {
@@ -103,13 +110,43 @@ final class HeyMacUITests: XCTestCase {
     func testMuteClearsConversationAndUnmuteRestartsListening() {
         launch("reply")
         check("Speaking...", panel: ["transcript", "replyScroll"])
-        let mic = app.buttons["mute"]
-        XCTAssertEqual(mic.label, "Mute microphone")
-        mic.tap()
+        element("face").press(forDuration: 2.3)
         check("Muted")
-        XCTAssertEqual(mic.label, "Unmute microphone")
-        mic.tap()
+        let button = app.buttons["unmute"]
+        XCTAssertEqual(button.label, "Muted · Tap to unmute")
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        XCTAssertLessThan(button.frame.minY - element("face").frame.maxY, 14)
+        XCTAssertGreaterThan(element("face").frame.minY, app.frame.height * 0.16)
+        element("face").tap()
+        check("Muted")
+        app.buttons["unmute"].tap()
         check(idle)
+    }
+
+    func testTapWakesWithoutKeyword() {
+        launch("idle")
+        check(idle)
+        XCTAssertEqual(app.staticTexts.count, 0)
+        element("face").tap()
+        check("Listening...")
+    }
+
+    func testBackgroundTapAndHoldInStandby() {
+        launch("idle")
+        let backdrop = app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.68))
+        backdrop.tap()
+        check(idle)
+        backdrop.press(forDuration: 2.3)
+        check("Muted")
+        app.buttons["unmute"].tap()
+        check(idle)
+    }
+
+    func testShortHoldDoesNotMute() {
+        launch("idle")
+        element("face").press(forDuration: 1.4)
+        XCTAssertNotEqual(element("face").value as? String, "Muted")
+        XCTAssertFalse(element("unmute").exists)
     }
 
     func testSimilarNameDoesNotWakeAssistant() {
@@ -126,9 +163,9 @@ final class HeyMacUITests: XCTestCase {
     func testMuteDuringSearch() {
         launch("search")
         check("Searching...", panel: ["transcript"])
-        app.buttons["mute"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.22)).press(forDuration: 2.3)
         check("Muted")
-        app.buttons["mute"].tap()
+        app.buttons["unmute"].tap()
         check(idle)
     }
 
@@ -136,7 +173,8 @@ final class HeyMacUITests: XCTestCase {
         launch("missing")
         check("Ready", panel: ["error"])
         XCTAssertTrue(element("error").label.contains("ANTHROPIC_API_KEY"))
-        XCTAssertFalse(app.buttons["mute"].isEnabled)
+        element("face").tap()
+        check("Ready", panel: ["error"])
     }
 
     func testDeniedPermission() {
@@ -154,5 +192,11 @@ final class HeyMacUITests: XCTestCase {
         element("replyScroll").swipeUp()
         XCTAssertLessThan(answer.frame.minY, before)
         check("Speaking...", panel: ["transcript", "replyScroll"])
+        element("replyScroll").press(forDuration: 2.3)
+        check("Muted")
+        element("face").press(forDuration: 2.3)
+        check("Muted")
+        app.buttons["unmute"].tap()
+        check(idle)
     }
 }

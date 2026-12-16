@@ -10,17 +10,21 @@ Keep unrelated changes and credentials out of commits.
 
 ## Current build and next steps
 
-The landscape iPhone app handles wake words, a 45-second follow-up window,
-streamed Claude replies, optional Tavily search, local or cloud speech and mute.
+The landscape iPhone app handles Claude replies, optional Tavily search and local or
+cloud speech. Say “Hey Mac” or tap the face to open a 45-second follow-up window.
+Hold anywhere for two seconds to mute. Headphones and a tap-to-unmute button
+appear while muted. The controls and dialogue sit inside the front shell opening.
 The idle smile blinks, glances and floats while waiting. Reduce Motion keeps it still.
 The shared HeyMac scheme includes offline UI regression tests. Run
 `./ios/test.sh` before merging UI changes. See [the test guide](../ios/README.md#offline-ui-regression-tests).
 
-1. Add repeatable tests for network failures, partial responses and delayed tool
-   results arriving after mute. Exercise the service clients against recorded,
-   sanitized responses.
-2. Check wake reliability, interruptions, speaker echo and long-running idle
-   power use on the mounted iPhone Xs. The simulator cannot measure these.
+Offline service tests now exercise a disconnected request, partial text and a
+delayed tool result after mute. They use synthetic HTTP payloads. The production
+client buffers each HTTP reply, so the partial test splits text in Debug.
+
+1. Run the [mounted device checks](MOUNTED_DEVICE_CHECKS.md) for physical fit,
+   wake reliability, interruptions, speaker echo and long-running idle power use.
+2. Validate the synthetic fixtures against sanitized provider recordings when available.
 3. Add approved visual baselines for static states, then expand expressions
    and mouth sync. Keep the existing motion and geometry checks active.
 

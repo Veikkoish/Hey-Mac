@@ -7,6 +7,16 @@ actor ClaudeAPIClient {
     private let model: String
     private let maxToolRounds = 3
 
+    #if DEBUG
+    private var fixture: ServiceFixture?
+
+    init(fixture: ServiceFixture) {
+        self.apiKey = "fixture"
+        self.model = "fixture"
+        self.fixture = fixture
+    }
+    #endif
+
     init(apiKey: String, model: String = "claude-haiku-4-5") {
         self.apiKey = apiKey
         self.model = model
@@ -82,7 +92,17 @@ actor ClaudeAPIClient {
 
                         // Final text turn.
                         if !text.isEmpty {
+                            #if DEBUG
+                            if let fixture, fixture.name == "partial" {
+                                continuation.yield(.textDelta(String(text.prefix(5))))
+                                await fixture.waitForRelease()
+                                continuation.yield(.textDelta(String(text.dropFirst(5))))
+                            } else {
+                                continuation.yield(.textDelta(text))
+                            }
+                            #else
                             continuation.yield(.textDelta(text))
+                            #endif
                         }
                         continuation.yield(.complete(text))
                         continuation.finish()
@@ -141,7 +161,16 @@ actor ClaudeAPIClient {
 
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response): (Data, URLResponse)
+        #if DEBUG
+        if let fixture {
+            (data, response) = try await fixture.data(for: request)
+        } else {
+            (data, response) = try await URLSession.shared.data(for: request)
+        }
+        #else
+        (data, response) = try await URLSession.shared.data(for: request)
+        #endif
         guard let http = response as? HTTPURLResponse else {
             throw ClaudeError.invalidResponse
         }
@@ -222,3 +251,54 @@ enum ClaudeError: Error, LocalizedError {
         }
     }
 }
+
+#if DEBUG
+/// Script the HTTP boundary only. The real clients still encode requests,
+/// decode replies and run the tool loop. The UI test controls when data arrives.
+actor ServiceFixture {
+    let name: String
+    private var released = false
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    init(name: String) { self.name = name }
+
+    func release() {
+        released = true
+        waiting?.resume()
+        waiting = nil
+    }
+
+    func waitForRelease() async {
+        if !released { await withCheckedContinuation { waiting = $0 } }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard let url = request.url, let body = request.httpBody,
+              let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        else { throw URLError(.badURL) }
+        let payload: String
+        switch name {
+        case "offline": throw URLError(.notConnectedToInternet)
+        case "partial":
+            payload = #"{"content":[{"type":"text","text":"Sunny in Helsinki."}]}"#
+        case "late" where url.host == "api.tavily.com":
+            guard json["query"] as? String == "Helsinki" else { throw URLError(.badURL) }
+            await waitForRelease()
+            payload = #"{"answer":"Clear skies"}"#
+        case "late":
+            guard let messages = json["messages"] as? [[String: Any]] else { throw URLError(.badURL) }
+            if messages.count == 1 {
+                payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"weather","name":"search_web","input":{"query":"Helsinki"}}]}"#
+            } else {
+                guard let results = messages.last?["content"] as? [[String: Any]],
+                      results.first?["content"] as? String == "Answer: Clear skies"
+                else { throw URLError(.badServerResponse) }
+                payload = #"{"content":[{"type":"text","text":"Clear skies."}]}"#
+            }
+        default: throw URLError(.unsupportedURL)
+        }
+        let http = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        return (Data(payload.utf8), http)
+    }
+}
+#endif

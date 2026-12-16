@@ -62,10 +62,16 @@ class AssistantViewModel: ObservableObject {
     #if DEBUG
     private let scenario = ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"]
     private var didLaunchScenario = false
-    var isUITestFlow: Bool { scenario == "flow" }
+    private var serviceFixture: ServiceFixture?
+    @Published private(set) var uiTestProgress = "pending"
+    var isUITestFlow: Bool { scenario == "flow" || serviceFixture != nil }
 
     // Advance on demand so UI assertions never race a timer, microphone or network.
     func advanceUITest() async {
+        if let serviceFixture {
+            await serviceFixture.release()
+            return
+        }
         guard scenario != nil, !isMuted else { return }
         switch state {
         case .idle: break
@@ -97,6 +103,14 @@ class AssistantViewModel: ObservableObject {
         state = .wakeListening
         guard !didLaunchScenario else { return }
         didLaunchScenario = true
+        if ["offline", "partial", "late"].contains(name) {
+            let fixture = ServiceFixture(name: name)
+            serviceFixture = fixture
+            claudeClient = ClaudeAPIClient(fixture: fixture)
+            webSearch = WebSearchService(fixture: fixture)
+            await handleCompletedUtterance("Hey Mac, What is the weather?")
+            return
+        }
         if name == "ambient" {
             await handleCompletedUtterance("Hey Mackenzie, what time is it?")
             return
@@ -204,6 +218,21 @@ class AssistantViewModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    func wakeFromTap() async {
+        guard !isMuted, !isProcessingUtterance, hasAPIKey else { return }
+        if state == .idle { await startContinuousListening() }
+        guard !isMuted, state == .wakeListening || state == .listening else { return }
+        // Discard any ambient speech already buffered before the tap.
+        if speechRecognizer.isListening && !speechRecognizer.transcript.isEmpty {
+            speechRecognizer.pauseListening()
+            await resumeListeningAfterIgnoredSpeech()
+            guard !isMuted, speechRecognizer.isListening else { return }
+        }
+        transcript = ""
+        response = ""
+        activateSession(expression: .questioning)
     }
 
     /// Mute / unmute the microphone
@@ -315,7 +344,7 @@ class AssistantViewModel: ObservableObject {
         expressionManager?.requestExpression(.questioning)
 
         #if DEBUG
-        if scenario != nil { return }
+        if scenario != nil && serviceFixture == nil { return }
         #endif
         await sendToClaude(messageToSend)
     }
@@ -352,6 +381,11 @@ class AssistantViewModel: ObservableObject {
             )
 
             for try await event in stream {
+                #if DEBUG
+                if serviceFixture != nil, case .textDelta(let delta) = event {
+                    uiTestProgress = delta
+                }
+                #endif
                 guard generation == turnGeneration else { return }
                 if wasInterrupted { break }
                 switch event {
@@ -655,22 +689,11 @@ enum AssistantState {
     var displayText: String {
         switch self {
         case .idle: return "Ready"
-        case .wakeListening: return "Say \"Hey Mac\""
+        case .wakeListening: return "Standby"
         case .listening: return "Listening..."
         case .processing: return "Thinking..."
         case .searching: return "Searching..."
         case .speaking: return "Speaking..."
-        }
-    }
-
-    var iconName: String {
-        switch self {
-        case .idle: return "mic.slash.fill"
-        case .wakeListening: return "ear"
-        case .listening: return "waveform"
-        case .processing: return "brain"
-        case .searching: return "magnifyingglass"
-        case .speaking: return "speaker.wave.2.fill"
         }
     }
 }
