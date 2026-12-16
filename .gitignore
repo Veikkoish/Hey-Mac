@@ -1,0 +1,34 @@
+.DS_Store
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+ios/.env
+ios/HeyMac/Config/Secrets.plist
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Generated animation output.
+# videos/ and animations_manifest.json stay tracked: the app bundles them and
+# they are small. Intermediate PNG frames are large and regenerable via
+# animations/generate_all_assets.py.
+animations/assets/frames/
+animations/frames/
+animations/archive/
+
+# Blender working files and heavy outputs
+*.blend1
+hardware/Renders/
+hardware/Exports/

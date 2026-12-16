@@ -6,93 +6,84 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let safeTop = geometry.safeAreaInsets.top
-            let safeBottom = max(geometry.safeAreaInsets.bottom, 12)
-            let safeLeading = geometry.safeAreaInsets.leading
-            let safeTrailing = geometry.safeAreaInsets.trailing
             let showTranscript = !assistant.transcript.isEmpty
-                && (assistant.state == .listening || assistant.state == .processing || assistant.isSessionActive)
+                && (assistant.state == .listening
+                    || assistant.state == .processing
+                    || assistant.state == .searching
+                    || assistant.isSessionActive)
             // Side panel + face shift only when there's a real question or a reply —
             // not for wake-word-only (transcript stays empty while the face animates).
             let showSidePanel = showTranscript || !assistant.response.isEmpty
-            let face = faceSize(for: geometry.size)
-
-            ZStack {
-                Image("G4Background")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-                    .clipped()
-
-                VStack(spacing: 0) {
-                    HStack(alignment: .center, spacing: 10) {
-                        statusChip
-                        #if DEBUG
-                        Text("Claude 4.5 Haiku")
-                            .font(.caption2)
-                            .foregroundColor(.white.opacity(0.7))
-                        Text(assistant.speechSynthesizer.voiceDescription)
-                            .font(.caption2)
-                            .foregroundColor(
-                                assistant.speechSynthesizer.lastError == nil
-                                    ? .white.opacity(0.7)
-                                    : .orange.opacity(0.95)
-                            )
-                            .lineLimit(1)
-                        #endif
-                        Spacer(minLength: 0)
-                        muteButton
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
-
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 10) {
+                    statusChip
+                    #if DEBUG
+                    Text("Claude 4.5 Haiku")
+                        .font(.caption2)
+                        .foregroundColor(.white.opacity(0.7))
+                    Text(assistant.speechSynthesizer.voiceDescription)
+                        .font(.caption2)
+                        .foregroundColor(
+                            assistant.speechSynthesizer.lastError == nil
+                                ? .white.opacity(0.7)
+                                : .orange.opacity(0.95)
+                        )
+                        .lineLimit(1)
+                    #endif
                     Spacer(minLength: 0)
-
-                    ZStack {
+                    #if DEBUG
+                    if assistant.isUITestFlow {
+                        Button("Next") { Task { await assistant.advanceUITest() } }
+                            .accessibilityIdentifier("advance")
+                    }
+                    #endif
+                    muteButton
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                GeometryReader { area in
+                    let panelWidth = min(area.size.width * 0.48, 340)
+                    let face = min(faceSize(for: geometry.size), area.size.height * 0.94,
+                                   area.size.width - (showSidePanel ? panelWidth + 16 : 0))
+                    HStack(spacing: 16) {
                         faceView
                             .frame(width: face, height: face)
                             .blendMode(.screen)
+                            .accessibilityElement(children: .ignore)
                             .accessibilityLabel("Hey Mac face")
-                            .offset(x: showSidePanel ? -geometry.size.width * 0.22 : 0)
-
+                            .accessibilityIdentifier("face")
                         if showSidePanel {
-                            HStack(spacing: 0) {
-                                Spacer(minLength: 0)
-                                dialogueSidePanel(
-                                    showTranscript: showTranscript,
-                                    maxHeight: min(geometry.size.height * 0.42, 320)
-                                )
-                                    .frame(width: min(geometry.size.width * 0.6, 300))
-                                    .padding(.trailing, 56)
-                                    .offset(x: -geometry.size.width * 0.08)
-                            }
-                            .transition(.opacity.combined(with: .move(edge: .trailing)))
+                            dialogueSidePanel(showTranscript: showTranscript,
+                                              maxHeight: area.size.height * 0.58)
+                                .frame(width: panelWidth)
+                                .transition(.opacity)
                         }
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(.easeInOut(duration: 0.35), value: showSidePanel)
-
-                    Spacer(minLength: 0)
-
-                    if let error = assistant.error {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundColor(.white)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.red.opacity(0.8))
-                            .cornerRadius(8)
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, 8)
-                    }
                 }
-                .padding(.top, safeTop)
-                .padding(.bottom, safeBottom)
-                .padding(.leading, safeLeading)
-                .padding(.trailing, safeTrailing)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                if let error = assistant.error {
+                    Text(error)
+                        .accessibilityIdentifier("error")
+                        .font(.caption)
+                        .foregroundColor(.white)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.8))
+                        .cornerRadius(8)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 8)
+                }
             }
         }
-        .ignoresSafeArea()
+        .background {
+            Image("G4Background")
+                .resizable()
+                .scaledToFill()
+                .ignoresSafeArea()
+        }
         .statusBar(hidden: true)
         .onAppear {
             assistant.expressionManager = expressionManager
@@ -104,6 +95,8 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             if showTranscript {
                 Text(assistant.transcript)
+                    .accessibilityIdentifier("transcript")
+                    .lineLimit(3)
                     .font(assistant.response.isEmpty ? .body : .caption)
                     .foregroundColor(.black.opacity(assistant.response.isEmpty ? 0.85 : 0.55))
                     .padding(assistant.response.isEmpty ? 12 : 8)
@@ -116,11 +109,13 @@ struct ContentView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         Text(assistant.response)
+                            .accessibilityIdentifier("response")
                             .font(.callout)
                             .foregroundColor(.black.opacity(0.85))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .id("responseEnd")
                     }
+                    .accessibilityIdentifier("replyScroll")
                     .padding(10)
                     .frame(maxHeight: maxHeight, alignment: .top)
                     .fixedSize(horizontal: false, vertical: true)
@@ -141,6 +136,9 @@ struct ContentView: View {
         if expressionManager.isTransitioning,
            let url = expressionManager.getCurrentVideoURL() {
             AnimationPlayer(videoURL: url, looping: false)
+        } else if expressionManager.currentState == .smiley && !assistant.isSessionActive
+                    && (assistant.state == .idle || assistant.state == .wakeListening) {
+            IdleSmileyFace()
         } else {
             Image(faceAssetName)
                 .resizable()
@@ -173,6 +171,10 @@ struct ContentView: View {
         .background(Color.black.opacity(0.55))
         .foregroundColor(.white)
         .cornerRadius(20)
+        .layoutPriority(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(assistant.isMuted ? "Muted" : assistant.state.displayText)
+        .accessibilityIdentifier("status")
     }
 
     private var muteButton: some View {
@@ -189,7 +191,8 @@ struct ContentView: View {
                 )
         }
         .accessibilityLabel(assistant.isMuted ? "Unmute microphone" : "Mute microphone")
-        .disabled(!assistant.hasAPIKey && assistant.isMuted)
+        .accessibilityIdentifier("mute")
+        .disabled(!assistant.hasAPIKey)
     }
 }
 

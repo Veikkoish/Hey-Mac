@@ -11,6 +11,7 @@ mkdir -p "$OUT_DIR"
 
 ANTHROPIC_API_KEY=""
 OPENAI_API_KEY=""
+TAVILY_API_KEY=""
 if [[ -f "$ENV_FILE" ]]; then
   # Export only simple KEY=VALUE lines (ignore comments / blanks).
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -26,26 +27,29 @@ if [[ -f "$ENV_FILE" ]]; then
       case "$key" in
         ANTHROPIC_API_KEY) ANTHROPIC_API_KEY="$val" ;;
         OPENAI_API_KEY) OPENAI_API_KEY="$val" ;;
+        TAVILY_API_KEY) TAVILY_API_KEY="$val" ;;
       esac
     fi
   done < "$ENV_FILE"
 fi
 
-python3 - "$OUT_PLIST" "$ANTHROPIC_API_KEY" "$OPENAI_API_KEY" <<'PY'
+python3 - "$OUT_PLIST" "$ANTHROPIC_API_KEY" "$OPENAI_API_KEY" "$TAVILY_API_KEY" <<'PY'
 import plistlib
 import sys
 
-out_path, anthropic, openai = sys.argv[1], sys.argv[2], sys.argv[3]
+out_path, anthropic, openai, tavily = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 with open(out_path, "wb") as f:
     plistlib.dump(
         {
             "ANTHROPIC_API_KEY": anthropic,
             "OPENAI_API_KEY": openai,
+            "TAVILY_API_KEY": tavily,
         },
         f,
     )
 parts = []
 parts.append("anthropic set" if anthropic else "anthropic empty")
 parts.append("openai set" if openai else "openai empty")
+parts.append("tavily set" if tavily else "tavily empty")
 print(f"Wrote {out_path} ({', '.join(parts)})")
 PY

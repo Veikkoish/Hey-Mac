@@ -17,12 +17,15 @@ class AssistantViewModel: ObservableObject {
     let speechRecognizer = SpeechRecognizer()
     let speechSynthesizer = SpeechSynthesizer()
     private var claudeClient: ClaudeAPIClient?
+    private var webSearch: WebSearchService?
 
     // Expression manager reference
     weak var expressionManager: ExpressionManager?
 
     private var cancellables = Set<AnyCancellable>()
     private var isProcessingUtterance = false
+    // A reply can arrive after a quick mute/unmute, even when the mic is back on.
+    private var turnGeneration = 0
     private var sessionTimeoutTask: Task<Void, Never>?
     private var didReactToWakeWord = false
     private var wasInterrupted = false
@@ -34,17 +37,83 @@ class AssistantViewModel: ObservableObject {
     private let wakeWordPattern = #"\bhey[\s,\-]*mac\b"#
     private let bargeInGracePeriod: TimeInterval = 0.6
 
-    private let systemPrompt = """
-    You are Hey Mac — a tiny iMac G4 with a face and a dry, slightly unhinged personality. You talk out loud.
+    private var systemPrompt: String {
+        var prompt = """
+        You are Hey Mac — a tiny iMac G4 with a face and a dry, slightly unhinged personality. You talk out loud.
 
-    RULES:
-    - Always answer the question with a real, correct fact or action. Personality is seasoning, not the meal.
-    - Keep it short: usually one short sentence, often under ~12 words. No lists, preamble, or "as an AI".
-    - Dry / weird tone is fine. Never sacrifice the actual answer for a bit.
-    - Never address the user. Ban words like: man, dude, buddy, bro, pal, chief, fam, friend, folks. No vocatives at all.
-    """
+        RULES:
+        - Always answer the question with a real, correct fact or action. Personality is seasoning, not the meal.
+        - Keep it short: usually one short sentence, often under ~12 words. No lists, preamble, or "as an AI".
+        - Dry / weird tone is fine. Never sacrifice the actual answer for a bit.
+        - Never address the user. Ban words like: man, dude, buddy, bro, pal, chief, fam, friend, folks. No vocatives at all.
+        """
+        if webSearch != nil {
+            prompt += """
+
+
+            TOOLS:
+            - Use search_web for anything time-sensitive or uncertain (news, weather, scores, prices, "what's happening").
+            - After search results arrive, answer in the same short spoken style — never dump links or bullet lists.
+            """
+        }
+        return prompt
+    }
+
+    #if DEBUG
+    private let scenario = ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"]
+    private var didLaunchScenario = false
+    var isUITestFlow: Bool { scenario == "flow" }
+
+    // Advance on demand so UI assertions never race a timer, microphone or network.
+    func advanceUITest() async {
+        guard scenario != nil, !isMuted else { return }
+        switch state {
+        case .idle: break
+        case .wakeListening:
+            await handleCompletedUtterance("Hey Mac")
+        case .listening where response.isEmpty:
+            await handleCompletedUtterance("What is the weather?")
+        case .processing:
+            state = .searching
+        case .searching:
+            var answer = "Sunny in Helsinki."
+            if scenario == "long" {
+                answer += String(repeating: " The afternoon will stay clear and warm.", count: 40)
+                answer += " End of forecast."
+            }
+            await processResponse("[expression:smiley] " + answer)
+        case .speaking:
+            await finishTurn(resumeListening: true)
+        case .listening:
+            expireSession()
+        }
+    }
+
+    private func startScenario(_ name: String) async {
+        if name == "denied" {
+            error = "Microphone permission denied"
+            return
+        }
+        state = .wakeListening
+        guard !didLaunchScenario else { return }
+        didLaunchScenario = true
+        if name == "ambient" {
+            await handleCompletedUtterance("Hey Mackenzie, what time is it?")
+            return
+        }
+        if name == "combined" {
+            await handleCompletedUtterance("HEY, MAC! What time is it?")
+            return
+        }
+        let steps = ["wake": 1, "question": 2, "search": 3, "reply": 4, "long": 4]
+        for _ in 0..<(steps[name] ?? 0) { await advanceUITest() }
+    }
+    #endif
 
     init() {
+        #if DEBUG
+        if scenario != nil { return }
+        #endif
         setupBindings()
         loadAPIKey()
     }
@@ -81,16 +150,25 @@ class AssistantViewModel: ObservableObject {
         let key = AppConfig.anthropicAPIKey
         guard !key.isEmpty else {
             claudeClient = nil
+            webSearch = nil
             error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
             return
         }
-        claudeClient = ClaudeAPIClient(apiKey: key)
+        claudeClient = ClaudeAPIClient(apiKey: key, model: AppConfig.claudeModel)
+        if AppConfig.hasWebSearch {
+            webSearch = WebSearchService(apiKey: AppConfig.tavilyAPIKey)
+        } else {
+            webSearch = nil
+        }
         error = nil
     }
 
     /// Check if API key is configured (from ios/.env → Secrets.plist)
     var hasAPIKey: Bool {
-        AppConfig.hasAPIKey
+        #if DEBUG
+        if let scenario { return scenario != "missing" }
+        #endif
+        return AppConfig.hasAPIKey
     }
 
     /// Convenience for UI that previously used isAwaitingCommand.
@@ -103,6 +181,12 @@ class AssistantViewModel: ObservableObject {
             return
         }
 
+        #if DEBUG
+        if let scenario {
+            await startScenario(scenario)
+            return
+        }
+        #endif
         guard await speechRecognizer.requestAuthorization() else {
             error = "Microphone permission denied"
             return
@@ -128,11 +212,21 @@ class AssistantViewModel: ObservableObject {
 
         if isMuted {
             endSession()
+            transcript = ""
+            response = ""
+            turnGeneration += 1
+            isProcessingUtterance = false
+            wasInterrupted = false
+            bargeInEnabledAt = nil
             speechSynthesizer.stop()
             speechRecognizer.stopListening()
             expressionManager?.requestExpression(.smiley)
             state = .idle
-        } else if !isProcessingUtterance && state != .speaking && state != .processing {
+        } else if !isProcessingUtterance
+            && state != .speaking
+            && state != .processing
+            && state != .searching
+        {
             await startContinuousListening()
         }
     }
@@ -220,10 +314,13 @@ class AssistantViewModel: ObservableObject {
         response = ""
         expressionManager?.requestExpression(.questioning)
 
+        #if DEBUG
+        if scenario != nil { return }
+        #endif
         await sendToClaude(messageToSend)
     }
 
-    /// Send message to Claude and stream response
+    /// Send message to Claude (with optional search_web tool) and speak the reply.
     private func sendToClaude(_ message: String) async {
         guard let client = claudeClient else {
             error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
@@ -233,16 +330,40 @@ class AssistantViewModel: ObservableObject {
 
         response = ""
 
+        let generation = turnGeneration
+        let tools: [ClaudeTool] = webSearch != nil ? [.searchWeb] : []
+        let search = webSearch
+
         do {
-            let stream = await client.sendMessage(message, systemPrompt: systemPrompt)
+            let stream = await client.sendMessage(
+                message,
+                systemPrompt: systemPrompt,
+                tools: tools,
+                executeTool: { name, inputJSON in
+                    guard name == "search_web" else {
+                        throw ClaudeError.unknownTool(name)
+                    }
+                    guard let search else {
+                        throw WebSearchError.noAPIKey
+                    }
+                    let query = Self.queryFromToolInputJSON(inputJSON)
+                    return try await search.search(query: query)
+                }
+            )
 
             for try await event in stream {
+                guard generation == turnGeneration else { return }
                 if wasInterrupted { break }
                 switch event {
+                case .toolCall:
+                    state = .searching
+                    expressionManager?.requestExpression(.questioning)
                 case .textDelta(let text):
+                    state = .processing
                     response += text
                 case .complete(let fullText):
                     await processResponse(fullText)
+                    guard generation == turnGeneration else { return }
                 }
             }
 
@@ -253,6 +374,7 @@ class AssistantViewModel: ObservableObject {
                 await resumeListeningAfterIgnoredSpeech()
             }
         } catch {
+            guard generation == turnGeneration else { return }
             self.error = error.localizedDescription
             expressionManager?.requestExpression(.smiley)
             await finishTurn(resumeListening: true)
@@ -272,6 +394,10 @@ class AssistantViewModel: ObservableObject {
         wasInterrupted = false
         bargeInEnabledAt = Date().addingTimeInterval(bargeInGracePeriod)
 
+        #if DEBUG
+        if scenario != nil { return }
+        #endif
+        let generation = turnGeneration
         // Cloud TTS (AVAudioPlayer) fights the recognition audio engine — pause mic
         // while OpenAI speaks. Local AVSpeech can coexist, so keep barge-in there.
         if speechSynthesizer.usesCloudTTS {
@@ -287,12 +413,14 @@ class AssistantViewModel: ObservableObject {
             }
         }
 
+        guard generation == turnGeneration else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             speechSynthesizer.speak(cleanText) {
                 continuation.resume()
             }
         }
 
+        guard generation == turnGeneration else { return }
         if let ttsError = speechSynthesizer.lastError {
             self.error = ttsError
         }
@@ -331,14 +459,25 @@ class AssistantViewModel: ObservableObject {
             return
         }
 
+        #if DEBUG
+        if scenario != nil {
+            state = .listening
+            transcript = ""
+            return
+        }
+        #endif
+        let generation = turnGeneration
         do {
             try await speechRecognizer.resumeListening()
+            guard generation == turnGeneration else { return }
             if !speechRecognizer.isListening {
                 try await speechRecognizer.startListening()
             }
+            guard generation == turnGeneration else { return }
             state = .listening
             transcript = ""
         } catch {
+            guard generation == turnGeneration else { return }
             self.error = error.localizedDescription
             state = .idle
         }
@@ -387,6 +526,9 @@ class AssistantViewModel: ObservableObject {
 
     /// Recognition tears down on each finalized utterance; restart when we aren't processing yet.
     private func resumeListeningAfterIgnoredSpeech() async {
+        #if DEBUG
+        if scenario != nil { return }
+        #endif
         guard !isMuted else { return }
         do {
             try await speechRecognizer.resumeListening()
@@ -427,23 +569,38 @@ class AssistantViewModel: ObservableObject {
 
     private func scheduleSessionTimeout() {
         cancelSessionTimeout()
+        #if DEBUG
+        if scenario != nil { return }
+        #endif
         sessionTimeoutTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(sessionTimeout * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            guard self.isSessionActive, !self.isProcessingUtterance, self.state != .speaking else { return }
-            self.endSession()
-            self.expressionManager?.requestExpression(.smiley)
-            self.response = ""
-            self.transcript = ""
-            if !self.isMuted {
-                self.state = .wakeListening
-            }
+            self.expireSession()
         }
+    }
+
+    private func expireSession() {
+        guard isSessionActive, !isProcessingUtterance, state != .speaking else { return }
+        endSession()
+        expressionManager?.requestExpression(.smiley)
+        response = ""
+        transcript = ""
+        if !isMuted { state = .wakeListening }
     }
 
     private func cancelSessionTimeout() {
         sessionTimeoutTask?.cancel()
         sessionTimeoutTask = nil
+    }
+
+    nonisolated private static func queryFromToolInputJSON(_ json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let query = object["query"] as? String
+        else {
+            return ""
+        }
+        return query
     }
 
     /// Extract expression tag from response
@@ -492,6 +649,7 @@ enum AssistantState {
     case wakeListening
     case listening
     case processing
+    case searching
     case speaking
 
     var displayText: String {
@@ -500,6 +658,7 @@ enum AssistantState {
         case .wakeListening: return "Say \"Hey Mac\""
         case .listening: return "Listening..."
         case .processing: return "Thinking..."
+        case .searching: return "Searching..."
         case .speaking: return "Speaking..."
         }
     }
@@ -510,6 +669,7 @@ enum AssistantState {
         case .wakeListening: return "ear"
         case .listening: return "waveform"
         case .processing: return "brain"
+        case .searching: return "magnifyingglass"
         case .speaking: return "speaker.wave.2.fill"
         }
     }

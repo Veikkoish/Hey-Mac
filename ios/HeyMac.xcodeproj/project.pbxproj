@@ -11,10 +11,21 @@
 		0C2C2F332F3262DA0088FD90 /* animations_manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0C2C2F312F3262DA0088FD90 /* animations_manifest.json */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		0C2C2F572F3262DA0088FD90 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0C2C2F0D2F3262DA0088FD90 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0C2C2F142F3262DA0088FD90;
+			remoteInfo = HeyMac;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		0C2C2F152F3262DA0088FD90 /* HeyMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeyMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0C2C2F302F3262DA0088FD90 /* videos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = videos; path = ../animations/assets/videos; sourceTree = "<group>"; };
 		0C2C2F312F3262DA0088FD90 /* animations_manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = animations_manifest.json; path = ../animations/assets/animations_manifest.json; sourceTree = "<group>"; };
+		0C2C2F512F3262DA0088FD90 /* HeyMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HeyMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -23,10 +34,22 @@
 			path = HeyMac;
 			sourceTree = "<group>";
 		};
+		0C2C2F522F3262DA0088FD90 /* HeyMacUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = HeyMacUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		0C2C2F122F3262DA0088FD90 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0C2C2F542F3262DA0088FD90 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -40,9 +63,19 @@
 			isa = PBXGroup;
 			children = (
 				0C2C2F172F3262DA0088FD90 /* HeyMac */,
+				0C2C2F522F3262DA0088FD90 /* HeyMacUITests */,
 				0C2C2F342F3262DA0088FD90 /* Animations */,
 				0C2C2F162F3262DA0088FD90 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		0C2C2F162F3262DA0088FD90 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0C2C2F152F3262DA0088FD90 /* HeyMac.app */,
+				0C2C2F512F3262DA0088FD90 /* HeyMacUITests.xctest */,
+			);
+			name = Products;
 			sourceTree = "<group>";
 		};
 		0C2C2F342F3262DA0088FD90 /* Animations */ = {
@@ -52,14 +85,6 @@
 				0C2C2F302F3262DA0088FD90 /* videos */,
 			);
 			name = Animations;
-			sourceTree = "<group>";
-		};
-		0C2C2F162F3262DA0088FD90 /* Products */ = {
-			isa = PBXGroup;
-			children = (
-				0C2C2F152F3262DA0088FD90 /* HeyMac.app */,
-			);
-			name = Products;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -88,6 +113,27 @@
 			productReference = 0C2C2F152F3262DA0088FD90 /* HeyMac.app */;
 			productType = "com.apple.product-type.application";
 		};
+		0C2C2F502F3262DA0088FD90 /* HeyMacUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C2C2F582F3262DA0088FD90 /* Build configuration list for PBXNativeTarget "HeyMacUITests" */;
+			buildPhases = (
+				0C2C2F532F3262DA0088FD90 /* Sources */,
+				0C2C2F542F3262DA0088FD90 /* Frameworks */,
+				0C2C2F552F3262DA0088FD90 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0C2C2F562F3262DA0088FD90 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0C2C2F522F3262DA0088FD90 /* HeyMacUITests */,
+			);
+			name = HeyMacUITests;
+			productName = HeyMacUITests;
+			productReference = 0C2C2F512F3262DA0088FD90 /* HeyMacUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -100,6 +146,10 @@
 				TargetAttributes = {
 					0C2C2F142F3262DA0088FD90 = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					0C2C2F502F3262DA0088FD90 = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 0C2C2F142F3262DA0088FD90;
 					};
 				};
 			};
@@ -118,6 +168,7 @@
 			projectRoot = "";
 			targets = (
 				0C2C2F142F3262DA0088FD90 /* HeyMac */,
+				0C2C2F502F3262DA0088FD90 /* HeyMacUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -129,6 +180,13 @@
 			files = (
 				0C2C2F332F3262DA0088FD90 /* animations_manifest.json in Resources */,
 				0C2C2F322F3262DA0088FD90 /* videos in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0C2C2F552F3262DA0088FD90 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -168,7 +226,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0C2C2F532F3262DA0088FD90 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0C2C2F562F3262DA0088FD90 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0C2C2F142F3262DA0088FD90 /* HeyMac */;
+			targetProxy = 0C2C2F572F3262DA0088FD90 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0C2C2F1E2F3262DB0088FD90 /* Debug */ = {
@@ -358,6 +431,34 @@
 			};
 			name = Release;
 		};
+		0C2C2F592F3262DA0088FD90 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = N87H76JK7Y;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = Veikko.HeyMacUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = HeyMac;
+			};
+			name = Debug;
+		};
+		0C2C2F5A2F3262DA0088FD90 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = N87H76JK7Y;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = Veikko.HeyMacUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = HeyMac;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -375,6 +476,15 @@
 			buildConfigurations = (
 				0C2C2F212F3262DB0088FD90 /* Debug */,
 				0C2C2F222F3262DB0088FD90 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0C2C2F582F3262DA0088FD90 /* Build configuration list for PBXNativeTarget "HeyMacUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C2C2F592F3262DA0088FD90 /* Debug */,
+				0C2C2F5A2F3262DA0088FD90 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

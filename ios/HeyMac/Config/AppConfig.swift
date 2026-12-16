@@ -13,8 +13,17 @@ enum AppConfig {
         secret("OPENAI_API_KEY")
     }
 
+    /// Tavily Search — enables Claude's `search_web` tool. https://app.tavily.com
+    static var tavilyAPIKey: String {
+        secret("TAVILY_API_KEY")
+    }
+
     static var hasAPIKey: Bool {
         !anthropicAPIKey.isEmpty
+    }
+
+    static var hasWebSearch: Bool {
+        !tavilyAPIKey.isEmpty
     }
 
     private static func secret(_ key: String) -> String {

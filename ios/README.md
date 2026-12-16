@@ -77,10 +77,13 @@ cp .env.example .env
 # edit .env and set:
 # ANTHROPIC_API_KEY=sk-ant-...   # required (Claude)
 # OPENAI_API_KEY=sk-...          # recommended (natural TTS via gpt-4o-mini-tts)
+# TAVILY_API_KEY=tvly-...        # optional (live web search via Claude tool use)
 ```
 
 Without `OPENAI_API_KEY`, speech falls back to Apple's local `AVSpeechSynthesizer`
 (often a robotic compact voice on the simulator).
+
+Without `TAVILY_API_KEY`, Claude answers from training knowledge only (no `search_web` tool).
 
 The build (`./run.sh` or Xcode) runs `scripts/generate_secrets.sh`, which writes
 `HeyMac/Config/Secrets.plist` into the app bundle. Claude model: **claude-haiku-4-5**.
@@ -168,10 +171,29 @@ Add HTTP server to accept expression change requests from Home Assistant or othe
 
 ## Future Enhancements
 
+- [x] Web search tool (Tavily + Claude tool use)
 - [ ] HTTP API for remote control
 - [ ] Home Assistant integration
 - [ ] More expressions (thinking, confused, excited)
-- [ ] Voice-triggered expressions
+- [ ] Mouth sync / voice-triggered expressions
 - [ ] Servo control for screen tilt
-- [ ] Wake word detection
 
+
+## Offline UI regression tests
+
+From the repository root, run `./ios/test.sh` or select HeyMac in Xcode and press ⌘U.
+The script defaults to the same iPhone Xs on iOS 18.6 as run.sh. To change it, use
+`DESTINATION='platform=iOS Simulator,id=<simulator UUID>' ./ios/test.sh`.
+Use `./ios/test.sh -only-testing:HeyMacUITests/HeyMacUITests/testConversation` for one flow.
+
+The Debug test runner sets HEYMAC_UI_TEST at launch. It substitutes utterances,
+search events, replies and permission outcomes, so tests require no keys, network or
+microphone. The Next button exists only in the flow scenario. Tests exercise SwiftUI,
+wake parsing, session transitions, reply cleanup, scrolling and the microphone button.
+They check element bounds and overlap, compare idle face captures with motion enabled
+and disabled, and keep screenshots under Xcode's Report navigator for visual review.
+The suite does not compare the whole screen to reference images.
+
+Before a release, check real microphone permissions, wake recognition, interruptions,
+audio playback and a live search on the intended device. The simulator fixtures
+cannot verify audio quality, provider availability or network latency.

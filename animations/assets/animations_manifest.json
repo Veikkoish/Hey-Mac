@@ -1,0 +1,261 @@
+{
+  "metadata": {
+    "generated": "2025-11-20T01:01:20.310402",
+    "resolution": "600x600",
+    "fps": 30,
+    "format": "MP4/H.264",
+    "background": "black"
+  },
+  "states": [
+    "neutral",
+    "smiley",
+    "questioning",
+    "thinking",
+    "surprised",
+    "angry",
+    "sad"
+  ],
+  "animations": [
+    {
+      "name": "transition_neutral_to_smiley",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "smiley",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_smiley.mp4",
+      "frames_path": "frames/transition_neutral_to_smiley/"
+    },
+    {
+      "name": "transition_neutral_to_questioning",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "questioning",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_questioning.mp4",
+      "frames_path": "frames/transition_neutral_to_questioning/"
+    },
+    {
+      "name": "transition_neutral_to_thinking",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "thinking",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_thinking.mp4",
+      "frames_path": "frames/transition_neutral_to_thinking/"
+    },
+    {
+      "name": "transition_neutral_to_surprised",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "surprised",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_surprised.mp4",
+      "frames_path": "frames/transition_neutral_to_surprised/"
+    },
+    {
+      "name": "transition_neutral_to_angry",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "angry",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_angry.mp4",
+      "frames_path": "frames/transition_neutral_to_angry/"
+    },
+    {
+      "name": "transition_neutral_to_sad",
+      "type": "transition",
+      "from_state": "neutral",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_neutral_to_sad.mp4",
+      "frames_path": "frames/transition_neutral_to_sad/"
+    },
+    {
+      "name": "transition_smiley_to_questioning",
+      "type": "transition",
+      "from_state": "smiley",
+      "to_state": "questioning",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_smiley_to_questioning.mp4",
+      "frames_path": "frames/transition_smiley_to_questioning/"
+    },
+    {
+      "name": "transition_smiley_to_thinking",
+      "type": "transition",
+      "from_state": "smiley",
+      "to_state": "thinking",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_smiley_to_thinking.mp4",
+      "frames_path": "frames/transition_smiley_to_thinking/"
+    },
+    {
+      "name": "transition_smiley_to_surprised",
+      "type": "transition",
+      "from_state": "smiley",
+      "to_state": "surprised",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_smiley_to_surprised.mp4",
+      "frames_path": "frames/transition_smiley_to_surprised/"
+    },
+    {
+      "name": "transition_smiley_to_angry",
+      "type": "transition",
+      "from_state": "smiley",
+      "to_state": "angry",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_smiley_to_angry.mp4",
+      "frames_path": "frames/transition_smiley_to_angry/"
+    },
+    {
+      "name": "transition_smiley_to_sad",
+      "type": "transition",
+      "from_state": "smiley",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_smiley_to_sad.mp4",
+      "frames_path": "frames/transition_smiley_to_sad/"
+    },
+    {
+      "name": "transition_questioning_to_thinking",
+      "type": "transition",
+      "from_state": "questioning",
+      "to_state": "thinking",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_questioning_to_thinking.mp4",
+      "frames_path": "frames/transition_questioning_to_thinking/"
+    },
+    {
+      "name": "transition_questioning_to_surprised",
+      "type": "transition",
+      "from_state": "questioning",
+      "to_state": "surprised",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_questioning_to_surprised.mp4",
+      "frames_path": "frames/transition_questioning_to_surprised/"
+    },
+    {
+      "name": "transition_questioning_to_angry",
+      "type": "transition",
+      "from_state": "questioning",
+      "to_state": "angry",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_questioning_to_angry.mp4",
+      "frames_path": "frames/transition_questioning_to_angry/"
+    },
+    {
+      "name": "transition_questioning_to_sad",
+      "type": "transition",
+      "from_state": "questioning",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_questioning_to_sad.mp4",
+      "frames_path": "frames/transition_questioning_to_sad/"
+    },
+    {
+      "name": "transition_thinking_to_surprised",
+      "type": "transition",
+      "from_state": "thinking",
+      "to_state": "surprised",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_thinking_to_surprised.mp4",
+      "frames_path": "frames/transition_thinking_to_surprised/"
+    },
+    {
+      "name": "transition_thinking_to_angry",
+      "type": "transition",
+      "from_state": "thinking",
+      "to_state": "angry",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_thinking_to_angry.mp4",
+      "frames_path": "frames/transition_thinking_to_angry/"
+    },
+    {
+      "name": "transition_thinking_to_sad",
+      "type": "transition",
+      "from_state": "thinking",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_thinking_to_sad.mp4",
+      "frames_path": "frames/transition_thinking_to_sad/"
+    },
+    {
+      "name": "transition_surprised_to_angry",
+      "type": "transition",
+      "from_state": "surprised",
+      "to_state": "angry",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_surprised_to_angry.mp4",
+      "frames_path": "frames/transition_surprised_to_angry/"
+    },
+    {
+      "name": "transition_surprised_to_sad",
+      "type": "transition",
+      "from_state": "surprised",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_surprised_to_sad.mp4",
+      "frames_path": "frames/transition_surprised_to_sad/"
+    },
+    {
+      "name": "transition_angry_to_sad",
+      "type": "transition",
+      "from_state": "angry",
+      "to_state": "sad",
+      "duration": 0.5,
+      "fps": 30,
+      "frame_count": 15,
+      "video_path": "videos/transition_angry_to_sad.mp4",
+      "frames_path": "frames/transition_angry_to_sad/"
+    },
+    {
+      "name": "oneshot_hello",
+      "type": "oneshot",
+      "returns_to": "smiley",
+      "duration": 2.0,
+      "fps": 30,
+      "frame_count": 60,
+      "video_path": "videos/oneshot_hello.mp4",
+      "frames_path": "frames/oneshot_hello/"
+    }
+  ]
+}
