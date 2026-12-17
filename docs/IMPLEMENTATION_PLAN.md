@@ -17,7 +17,7 @@ icons, wake prompts and debug labels off the normal screen.
 ## Feature roadmap · 17 December 2026
 
 **Phase 2 is in offline review. Verify Phase 1 speaker timing on the mounted Xs.**
-Preserve the existing uncommitted conversation, face and cancellation work.
+Phases 1 and 2 were committed together in `56e1491`.
 The reliability record below is background for regression checks.
 
 Get a useful answer at the desk and take the result along on the phone.
@@ -194,10 +194,12 @@ the rest of the app before marking it complete or committing it.
 
 ## Commit policy
 
-Commit at the end of a phase or when a substantial feature has been tested and
-we're happy with it. Group related implementation, tests, documentation and
-polish into one commit. Leave individual edits and feedback rounds uncommitted
-until that milestone, unless Veikko explicitly requests a commit.
+After reviewing and testing each phase, commit it locally before starting
+the next phase. Do this without waiting for a reminder from Veikko. Give
+each phase its own commit covering implementation, tests, documentation
+and polish. Leave intermediate edits and feedback rounds uncommitted
+unless Veikko explicitly requests an earlier commit.
+
 Keep commit messages short, all lowercase and focused on what was implemented.
 Use Veikko Kurki’s configured Git identity as the sole author and committer.
 Do not add assistant or agent credits, co-author trailers or contributor entries.
