@@ -23,6 +23,16 @@ final class ServiceFlowTests: XCTestCase {
         BezelCheck.check(app, shot: XCUIScreen.main.screenshot())
     }
 
+    func testMockDeliveryClarifiesAndSuppressesDuplicates() {
+        launch("delivery")
+        expectValue("face", "Speaking...")
+        XCTAssertTrue(item("response").label.hasSuffix("Pushover accepted the request."))
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Which option should I send?", timeout: 5))
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "I already tried that recently. Check your phone.", timeout: 5))
+    }
+
     func testComparisonKeepsSpokenOrderAndExpires() {
         launch("products")
         expectValue("face", "Speaking...")

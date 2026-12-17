@@ -16,7 +16,7 @@ icons, wake prompts and debug labels off the normal screen.
 
 ## Feature roadmap · 17 December 2026
 
-**Phase 2 is in offline review. Verify Phase 1 speaker timing on the mounted Xs.**
+**See phase reviews below. Verify Phase 1 speaker timing on the mounted Xs.**
 Phases 1 and 2 were committed together in `56e1491`.
 The reliability record below is background for regression checks.
 
@@ -68,7 +68,7 @@ and brows. Keep it separate from the first mouth implementation.
 **Live delivery verified on 17 December 2026.** A direct [Pushover](https://pushover.net/api)
 API test using the credentials in the gitignored `ios/.env` returned HTTP 200
 and status 1. Veikko confirmed receipt on his phone. No repeat setup test is
-needed. The in-app send action is still planned. Use one personal destination,
+needed. In-app sends require separate Keychain provisioning. Use one personal destination,
 store credentials in Keychain for the app and keep them out of prompts and logs.
 
 - On “send me that” or an upfront request to send results, resolve the
@@ -346,3 +346,22 @@ restarts. Earlier mute timeouts did not repeat. See the Phase 1 review for the s
   builds containing personal keys private. Review credential handling before distribution.
 - Extend the existing expression system and animation generators where useful.
   Introduce a backend only when a feature or security requirement warrants one.
+
+### Phase 3 review
+
+Only explicit local command patterns select a notification. Upfront sends
+require a structured result on that turn. A single option uses its own
+decisive detail to avoid including an unrequested alternative. Comparisons
+include all requested links and prefer a uniquely named pick as the main link.
+Oversize notes fail closed. No transcript or model tool can initiate delivery.
+Review found that a plaintext duplicate cache could outlive the session.
+It now stores only SHA-256 digests with a two-minute suppression window.
+An in-flight post may already have reached the service when muted.
+Late responses cannot reopen the session. No automatic application retries.
+See ios/README.md for one-time device provisioning.
+
+Xs simulator 18.6 Debug and Release passed, 29 UI tests passed, including
+mocked acceptance, clarification and duplicate suppression. Inspected the
+delivery screenshot. Rebuilt and repeated the affected flow after hashing.
+Unsigned device Debug compiled before that change. Standalone selection
+checks passed with ./ios/check-models.sh. No physical or live send test.

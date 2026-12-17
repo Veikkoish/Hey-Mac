@@ -89,7 +89,17 @@ During an active session Claude receives up to four prior exchanges and the
 latest product comparison with source excerpts. Cancel the chat, mute or
 let the 45-second listening window expire to clear this in-memory context.
 With Tavily enabled, product research can prepare a recommendation and
-links to up to three listings. Phone delivery is still pending.
+links to up to three listings. Say “Send me both”, “Send me the second one” or “Compare keyboards
+and send me both”. With multiple options, repeat the full send command
+after clarification. Identical payloads are suppressed for two minutes
+within the running app. Acceptance does not guarantee receipt.
+
+Pushover uses a separate device-only Keychain item. On a private physical
+Debug launch, provide PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY as temporary
+process environment variables from a private launcher. Remove them after
+launch. Never save them in shared schemes. The build does not import these
+values from .env. Release reads Keychain only. Simulator sends are disabled
+except for synthetic receipts in offline UI tests.
 
 The build (`./run.sh` or Xcode) runs `scripts/generate_secrets.sh`, which writes
 `HeyMac/Config/Secrets.plist` into the app bundle. Claude model: **claude-haiku-4-5**.

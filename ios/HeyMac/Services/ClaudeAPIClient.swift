@@ -330,7 +330,7 @@ actor ServiceFixture {
         else { throw URLError(.badURL) }
         let payload: String
         switch name {
-        case "products", "badPage":
+        case "products", "badPage", "delivery":
             if url.host == "api.tavily.com" {
                 payload = #"{"results":[{"url":"https://shop.example/b","title":"Beta","content":"60 hours"},{"url":"http://shop.example/x"},{"url":"https://shop.example/a","title":"Alpha","content":"30 hours"}]}"#
                 break
@@ -341,7 +341,7 @@ actor ServiceFixture {
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"keys","name":"search_web","input":{"query":"keyboards"}}]}"#
             } else if messages.count == 3, let results = messages.last?["content"] as? [[String: Any]],
                       let evidence = results.first?["content"] as? String, evidence.contains("Page 2: Alpha") {
-                let page = name == "products" ? 1 : 3
+                let page = name == "badPage" ? 3 : 1
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"pick","name":"compare_products","input":{"products":[{"title":"Alpha","variant":"FI","page":2,"detail":"quieter","sources":[]},{"title":"Beta","variant":"FI","page":\#(page),"detail":"longer battery","sources":[]}],"recommendation":"Pick Alpha for quiet."}}]}"#
             } else if messages.count == 3, messages[1]["role"] as? String == "assistant",
                       let second = question?.split(separator: "\n").first(where: { $0.hasPrefix("Option 2, page 2,") }),
