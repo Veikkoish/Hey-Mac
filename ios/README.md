@@ -85,6 +85,12 @@ Without `OPENAI_API_KEY`, speech falls back to Apple's local `AVSpeechSynthesize
 
 Without `TAVILY_API_KEY`, Claude answers from training knowledge only (no `search_web` tool).
 
+During an active session Claude receives up to four prior exchanges and the
+latest product comparison with source excerpts. Cancel the chat, mute or
+let the 45-second listening window expire to clear this in-memory context.
+With Tavily enabled, product research can prepare a recommendation and
+links to up to three listings. Phone delivery is still pending.
+
 The build (`./run.sh` or Xcode) runs `scripts/generate_secrets.sh`, which writes
 `HeyMac/Config/Secrets.plist` into the app bundle. Claude model: **claude-haiku-4-5**.
 
@@ -125,6 +131,12 @@ The `ExpressionManager` class manages:
 - Uses interpolation of facial feature positions
 
 **State Machine Logic**:
+The smile and questioning face use a reversible 0.5-second SwiftUI transition
+in `ExpressiveFace`. The eye centers stay at x = 197 and 395
+in the 600-unit artwork as the brows and mouth change. Use frames 0000 and
+0014 of `transition_smiley_to_questioning` for the two image sets. Reduce Motion switches directly to the
+destination. The other manifest transitions use video playback.
+
 1. User requests expression change
 2. If transitioning, queue the request
 3. Play transition animation
@@ -137,6 +149,10 @@ The `ExpressionManager` class manages:
 
 Say “Hey Mac” or tap the face to start listening. Ask a question, then speak
 follow-ups during the 45-second session without repeating the wake word.
+While listening, tap anywhere to cancel the chat and return to standby.
+Taps within 0.3 seconds of the previous accepted tap are ignored. Say “idle,”
+“back to idle,” “go back to idle,” “go back to idling,” or “go rest” on its own
+for the same result. A brief “Chat canceled” message confirms the action.
 Hold anywhere on the screen for two seconds to mute, including over a reply.
 Headphones appear and the conversation closes. Tap **Muted · Tap to unmute**
 to return to standby. Tapping the face while muted keeps the microphone off.
@@ -180,7 +196,7 @@ Add HTTP server to accept expression change requests from Home Assistant or othe
 - [ ] HTTP API for remote control
 - [ ] Home Assistant integration
 - [ ] More expressions (thinking, confused, excited)
-- [ ] Mouth sync / voice-triggered expressions
+- [x] Speech-driven mouth movement
 - [ ] Servo control for screen tilt
 
 
@@ -190,6 +206,18 @@ From the repository root, run `./ios/test.sh` or select HeyMac in Xcode and pres
 The script defaults to the same iPhone Xs on iOS 18.6 as run.sh. To change it, use
 `DESTINATION='platform=iOS Simulator,id=<simulator UUID>' ./ios/test.sh`.
 Use `./ios/test.sh -only-testing:HeyMacUITests/HeyMacUITests/testConversation` for one flow.
+
+To review speech offline, run `SIMCTL_CHILD_HEYMAC_UI_TEST=meter ./ios/run.sh`.
+After two seconds of simulated loading, three audible tones alternate with
+silence. The mouth should move only during the tones and settle between them.
+Use `fallback` in place of `meter` to simulate a failed download and hear
+the system voice. Local movement approximates words from speech callbacks.
+Reduce Motion keeps the mouth still in normal use.
+
+For a manual offline walkthrough, run `SIMCTL_CHILD_HEYMAC_UI_TEST=flow ./ios/run.sh`
+from the repository root. The script keeps this setting out of simulator boot.
+If every test opens the same scenario after a manual boot, restart the simulator
+without the override before running the suite.
 
 The Debug test runner sets HEYMAC_UI_TEST at launch. It substitutes utterances,
 search events, replies and permission outcomes, so tests require no keys, network or
@@ -203,7 +231,11 @@ physical opening on every side. The pixel check ignores the transient iOS home
 indicator. It assumes the phone is centered in the shell.
 
 Run `./ios/test.sh -only-testing:HeyMacUITests/ServiceFlowTests` to exercise
-disconnection, partial replies and late search results using synthetic responses.
+disconnection and retry, empty and partial replies, and cancellation during search.
+The delayed search fixture waits for release even after mute. The test checks that
+the client cancels before sending the result back to Claude. The local and cloud
+speech scenarios inject transcripts during simulated playback. They exercise
+the interruption policy without starting the audio engine or contacting OpenAI.
 These tests use the real request and response parsers. The partial reply test
 splits a buffered message into two chunks in Debug.
 

@@ -18,12 +18,11 @@ class SpeechRecognizer: ObservableObject {
     private var recognitionTask: SFSpeechRecognitionTask?
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
 
-    private var silenceTimer: Timer?
+    private var silenceTask: Task<Void, Never>?
     private var lastTranscript: String = ""
-    private var isRestarting = false
     private var shouldKeepListening = false
-    /// Set while tearing down so cancel/error callbacks don't auto-restart.
-    private var ignoreRecognitionCallbacks = false
+    // A previous task can still deliver results after a new capture starts.
+    private(set) var generation = 0
 
     /// How long transcript must stay unchanged before treating speech as finished.
     private let silenceTimeout: TimeInterval = 2.0
@@ -38,38 +37,31 @@ class SpeechRecognizer: ObservableObject {
     }
 
     /// Start continuous listening (restarts after each utterance / timeout).
-    func startListening() async throws {
+    func startListening() throws {
         shouldKeepListening = true
-        try await beginRecognitionSession()
+        try beginRecognitionSession()
     }
 
     /// Stop listening entirely
     func stopListening() {
         shouldKeepListening = false
-        isRestarting = false
-        silenceTimer?.invalidate()
-        silenceTimer = nil
         tearDownRecognitionSession(resetAudioSession: true)
-        isListening = false
     }
 
     /// Pause without tearing down the "should keep listening" intent (used while speaking).
     func pauseListening() {
-        silenceTimer?.invalidate()
-        silenceTimer = nil
         tearDownRecognitionSession(resetAudioSession: false)
-        isListening = false
     }
 
     /// Resume after pause, if continuous mode is still desired.
-    func resumeListening() async throws {
+    func resumeListening() throws {
         guard shouldKeepListening, !isListening else { return }
-        try await beginRecognitionSession()
+        try beginRecognitionSession()
     }
 
     // MARK: - Private
 
-    private func beginRecognitionSession() async throws {
+    private func beginRecognitionSession() throws {
         guard let speechRecognizer = speechRecognizer, speechRecognizer.isAvailable else {
             error = "Speech recognizer not available"
             throw SpeechError.notAvailable
@@ -101,11 +93,11 @@ class SpeechRecognizer: ObservableObject {
         recognitionRequest.requiresOnDeviceRecognition = speechRecognizer.supportsOnDeviceRecognition
         #endif
 
-        ignoreRecognitionCallbacks = false
+        let capture = generation
 
         recognitionTask = speechRecognizer.recognitionTask(with: recognitionRequest) { [weak self] result, error in
             Task { @MainActor in
-                guard let self = self, !self.ignoreRecognitionCallbacks else { return }
+                guard let self = self, self.generation == capture else { return }
 
                 if let result = result {
                     let text = result.bestTranscription.formattedString
@@ -113,17 +105,9 @@ class SpeechRecognizer: ObservableObject {
                     self.handleTranscriptUpdate(text, isFinal: result.isFinal)
                 }
 
-                if let error = error {
-                    // Cancellation / no-speech are expected when we pause or restart.
-                    let nsError = error as NSError
-                    if nsError.domain == "kAFAssistantErrorDomain" && (nsError.code == 216 || nsError.code == 1110) {
-                        return
-                    }
-                    if self.shouldKeepListening && self.isListening && !self.isRestarting {
-                        self.scheduleRestart()
-                    } else if !self.shouldKeepListening {
-                        self.error = error.localizedDescription
-                    }
+                // Even a no-speech error ends the current recognition task.
+                if self.generation == capture, error != nil || result?.isFinal == true {
+                    self.scheduleRestart()
                 }
             }
         }
@@ -131,12 +115,21 @@ class SpeechRecognizer: ObservableObject {
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
-            self?.recognitionRequest?.append(buffer)
+        guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
+            tearDownRecognitionSession(resetAudioSession: true)
+            throw SpeechError.audioEngineError
+        }
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
+            recognitionRequest.append(buffer)
         }
 
         audioEngine.prepare()
-        try audioEngine.start()
+        do {
+            try audioEngine.start()
+        } catch {
+            tearDownRecognitionSession(resetAudioSession: true)
+            throw error
+        }
 
         isListening = true
     }
@@ -150,37 +143,14 @@ class SpeechRecognizer: ObservableObject {
             return
         }
 
-        // Reset silence timer whenever the transcript changes.
-        if trimmed != lastTranscript {
-            lastTranscript = trimmed
-            silenceTimer?.invalidate()
-            silenceTimer = Timer.scheduledTimer(withTimeInterval: silenceTimeout, repeats: false) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self = self else { return }
-                    let current = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !current.isEmpty else { return }
-                    // Prefer clear sentence endings; also accept a stable pause with enough content.
-                    // Short wake phrases like "Hey Mac" should finalize after silence too.
-                    if self.endsWithSentencePunctuation(current)
-                        || current.split(separator: " ").count >= 2 {
-                        self.finalizeUtterance(current)
-                    }
-                }
-            }
-        }
-
-        // Immediate finalize on clear end punctuation once we have a pause-sized chunk.
-        if endsWithSentencePunctuation(trimmed), trimmed.split(separator: " ").count >= 2 {
-            silenceTimer?.invalidate()
-            silenceTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self = self else { return }
-                    let current = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if self.endsWithSentencePunctuation(current) {
-                        self.finalizeUtterance(current)
-                    }
-                }
-            }
+        guard trimmed != lastTranscript else { return }
+        lastTranscript = trimmed
+        silenceTask?.cancel()
+        let delay = endsWithSentencePunctuation(trimmed) ? 0.8 : silenceTimeout
+        silenceTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            self?.finalizeUtterance(trimmed)
         }
     }
 
@@ -190,33 +160,28 @@ class SpeechRecognizer: ObservableObject {
     }
 
     private func finalizeUtterance(_ text: String) {
-        silenceTimer?.invalidate()
-        silenceTimer = nil
-
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        utteranceCompleted.send(trimmed)
         transcript = ""
         lastTranscript = ""
 
         // Stop this recognition session; the view model pauses for API/TTS
         // and resumes listening when ready for the next sentence.
         tearDownRecognitionSession(resetAudioSession: false)
-        isListening = false
+        utteranceCompleted.send(trimmed)
     }
 
     private func scheduleRestart() {
-        guard shouldKeepListening, !isRestarting else { return }
-        isRestarting = true
+        guard shouldKeepListening else { return }
         tearDownRecognitionSession(resetAudioSession: false)
 
+        let restart = generation
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            self.isRestarting = false
-            guard self.shouldKeepListening else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard self.shouldKeepListening, self.generation == restart else { return }
             do {
-                try await self.beginRecognitionSession()
+                try self.beginRecognitionSession()
             } catch {
                 self.error = error.localizedDescription
                 self.isListening = false
@@ -225,9 +190,10 @@ class SpeechRecognizer: ObservableObject {
     }
 
     private func tearDownRecognitionSession(resetAudioSession: Bool) {
-        ignoreRecognitionCallbacks = true
-        silenceTimer?.invalidate()
-        silenceTimer = nil
+        silenceTask?.cancel()
+        silenceTask = nil
+        generation += 1
+        isListening = false
 
         if audioEngine?.isRunning == true {
             audioEngine?.stop()
@@ -241,8 +207,7 @@ class SpeechRecognizer: ObservableObject {
         recognitionTask = nil
 
         if resetAudioSession {
-            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try? AVAudioSession.sharedInstance().setActive(true)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 }

@@ -35,6 +35,7 @@ struct ContentView: View {
                                               maxHeight: area.size.height * 0.58)
                                 .frame(width: panelWidth)
                                 .simultaneousGesture(muteHold)
+                                .simultaneousGesture(cancelTap)
                                 .offset(x: (diameter + 16) / 2)
                                 .transition(.opacity)
                         }
@@ -67,6 +68,7 @@ struct ContentView: View {
                         .background(Color.red.opacity(0.8))
                         .cornerRadius(8)
                         .simultaneousGesture(muteHold)
+                        .simultaneousGesture(cancelTap)
                         .padding(.horizontal, 24)
                         .padding(.bottom, 8)
                 }
@@ -75,6 +77,20 @@ struct ContentView: View {
             .padding(.top, assistant.isMuted ? 22 : 0)
             .frame(maxHeight: .infinity)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: assistant.isMuted)
+            .overlay(alignment: .topLeading) {
+                if assistant.showsCancellation {
+                    Text("Chat canceled")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .accessibilityIdentifier("cancellation")
+                        .allowsHitTesting(false)
+                        .onAppear { AccessibilityNotification.Announcement("Chat canceled").post() }
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: assistant.showsCancellation)
             .overlay(alignment: .topTrailing) {
                 #if DEBUG
                 if assistant.isUITestFlow {
@@ -93,6 +109,7 @@ struct ContentView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .gesture(muteHold)
+                .simultaneousGesture(cancelTap)
                 .accessibilityHidden(true)
         }
         .ignoresSafeArea()
@@ -110,6 +127,12 @@ struct ContentView: View {
         .onAppear {
             assistant.expressionManager = expressionManager
             Task { await assistant.startContinuousListening() }
+        }
+    }
+
+    private var cancelTap: some Gesture {
+        TapGesture().onEnded {
+            Task { await assistant.handleTap(onFace: false) }
         }
     }
 
@@ -165,33 +188,25 @@ struct ContentView: View {
         if expressionManager.isTransitioning,
            let url = expressionManager.getCurrentVideoURL() {
             AnimationPlayer(videoURL: url, looping: false)
-        } else if expressionManager.currentState == .smiley && !assistant.isSessionActive
-                    && (assistant.state == .idle || assistant.state == .wakeListening) {
-            IdleSmileyFace()
         } else {
-            Image(faceAssetName)
-                .resizable()
-                .scaledToFit()
+            let resting = !assistant.isSessionActive && (assistant.state == .idle || assistant.state == .wakeListening)
+            let thinking = expressionManager.currentState == .questioning
+            let progress = expressionProgress(thinking: thinking)
+            ExpressiveFace(mouth: assistant.speechSynthesizer.mouth, progress: progress, idleAmount: resting && progress == 0 ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: thinking)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: resting)
         }
     }
 
-    private var faceAssetName: String {
-        switch expressionManager.currentState {
-        case .questioning:
-            return "QuestioningFace"
-        case .smiley, .neutral:
-            return "SmileyFace"
-        }
+    private func expressionProgress(thinking: Bool) -> CGFloat {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] == "midpoint" { return 0.5 }
+        #endif
+        return thinking ? 1 : 0
     }
 
     private func faceControl(diameter: CGFloat, height: CGFloat) -> some View {
-        ZStack {
-            faceView
-                .id(faceAssetName + (assistant.isSessionActive ? "-active" : "-idle"))
-                .transition(.opacity)
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: assistant.isSessionActive)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: faceAssetName)
+        ZStack { faceView }
         .blendMode(.screen)
         .overlay {
             if assistant.isMuted { Headphones() }
@@ -199,15 +214,16 @@ struct ContentView: View {
         .frame(width: diameter, height: diameter)
         .frame(height: height, alignment: .top)
         .contentShape(Rectangle())
-        .onTapGesture { Task { await assistant.wakeFromTap() } }
+        .onTapGesture { Task { await assistant.handleTap(onFace: true) } }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Hey Mac face")
         .accessibilityIdentifier("face")
         .accessibilityValue(assistant.isMuted ? "Muted" : assistant.state.displayText)
         .accessibilityHint(assistant.isMuted ? "Use the button below to unmute" :
-            "Tap to listen. Hold anywhere for two seconds to mute.")
-        .accessibilityAction { Task { await assistant.wakeFromTap() } }
+            (assistant.isAwaitingCommand ? "Tap to cancel the chat." :
+                "Tap to listen. Hold anywhere for two seconds to mute."))
+        .accessibilityAction { Task { await assistant.handleTap(onFace: true) } }
         .accessibilityActions {
             if !assistant.isMuted {
                 Button("Mute") { Task { await assistant.toggleMute() } }

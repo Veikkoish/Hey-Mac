@@ -42,7 +42,8 @@ if [[ ! -d "$APP" ]]; then
 fi
 
 echo "==> Booting simulator: ${SIMULATOR}"
-xcrun simctl boot "$SIMULATOR" 2>/dev/null || true
+# A scenario passed to simctl boot overrides every later XCTest launch until reboot.
+env -u SIMCTL_CHILD_HEYMAC_UI_TEST xcrun simctl boot "$SIMULATOR" 2>/dev/null || true
 open -a Simulator
 
 echo "==> Installing $APP"

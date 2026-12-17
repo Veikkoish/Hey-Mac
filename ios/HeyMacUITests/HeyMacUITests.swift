@@ -53,6 +53,40 @@ final class HeyMacUITests: XCTestCase {
         BezelCheck.check(app, shot: capture)
     }
 
+    func testMeteredMouthOpensAndReturnsToSmile() async throws {
+        launch("reply")
+        check("Speaking...", panel: ["transcript", "replyScroll"])
+        let screen = app.frame.size
+        let face = element("face").frame
+        func smilePixels(_ shot: XCUIScreenshot) -> Int {
+            let rgba = BezelCheck.pixels(shot, size: screen)
+            var count = 0
+            for y in Int(face.midY)..<Int(face.maxY) {
+                for x in Int(face.minX)..<Int(face.maxX) {
+                    if rgba[4 * (y * Int(screen.width) + x)] > 240 { count += 1 }
+                }
+            }
+            return count
+        }
+        let resting = smilePixels(XCUIScreen.main.screenshot())
+        app.terminate()
+        launch("meter")
+        var opened = false
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            let shot = XCUIScreen.main.screenshot()
+            let pixels = smilePixels(shot)
+            if !opened && pixels > resting + 600 {
+                BezelCheck.check(app, shot: shot)
+                opened = true
+            } else if opened && abs(pixels - resting) < 30 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        XCTFail(opened ? "Smile did not settle" : "No mouth opening during tone")
+    }
+
     func testIdleFaceMovesAndRespectsReduceMotion() async throws {
         launch("idle")
         check(idle)
@@ -82,7 +116,48 @@ final class HeyMacUITests: XCTestCase {
         XCTAssertEqual(still, try capture())
     }
 
+    func testThinkingEyesKeepNormalSpacing() throws {
+        // Sample the outside edges of both white rings through the eye center.
+        func edges(_ scenario: String) throws -> (CGFloat, CGFloat) {
+            launch(scenario)
+            check(scenario == "wake" ? "Listening..." : idle)
+            let face = element("face").frame
+            let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: app.frame.size)
+            let y = Int(face.minY + face.height * 244 / 600)
+            let ring = (Int(face.minX)..<Int(face.maxX)).filter { x in
+                let index = 4 * (y * Int(app.frame.width) + x)
+                return pixels[index] > 230 && pixels[index + 1] > 230 && pixels[index + 2] > 230
+            }
+            let scale = 600 / face.width
+            return (CGFloat(try XCTUnwrap(ring.first)) * scale, CGFloat(try XCTUnwrap(ring.last)) * scale)
+        }
+
+        let normal = try edges("still")
+        let middle = try edges("midpoint")
+        let thinking = try edges("wake")
+        for pose in [middle, thinking] {
+            XCTAssertEqual(pose.0, normal.0, accuracy: 3)
+            XCTAssertEqual(pose.1, normal.1, accuracy: 3)
+            XCTAssertEqual(pose.1 - pose.0, normal.1 - normal.0, accuracy: 3)
+        }
+    }
+
     func testConversation() {
+        // At the center of the artwork the smile sits near y=464, the
+        // questioning mouth near y=388. Sample the rendered pose after each turn.
+        func checkMouth(smiling: Bool, line: UInt = #line) {
+            let face = element("face").frame
+            let screen = app.frame.size
+            let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: screen)
+            let x = Int(face.midX)
+            let rows = (350...510).filter { row in
+                let y = Int(face.minY + face.height * CGFloat(row) / 600)
+                return pixels[4 * (y * Int(screen.width) + x)] > 230
+            }
+            XCTAssertFalse(rows.isEmpty, line: line)
+            XCTAssertEqual(rows.contains { $0 > 425 }, smiling, line: line)
+        }
+
         launch("flow")
         check(idle)
         let center = element("face").frame.midX
@@ -90,18 +165,23 @@ final class HeyMacUITests: XCTestCase {
         let next = app.buttons["advance"]
         next.tap()
         check("Listening...")
+        checkMouth(smiling: false)
         XCTAssertEqual(element("face").frame.midX, center, accuracy: 5)
         next.tap()
         check("Thinking...", panel: ["transcript"])
+        checkMouth(smiling: false)
         XCTAssertLessThan(element("face").frame.midX, center - 40)
         XCTAssertEqual(element("transcript").label, "What is the weather?")
         next.tap()
         check("Searching...", panel: ["transcript"])
+        checkMouth(smiling: false)
         next.tap()
         check("Speaking...", panel: ["transcript", "replyScroll"])
+        checkMouth(smiling: true)
         XCTAssertEqual(element("response").label, "Sunny in Helsinki.")
         next.tap()
         check("Listening...", panel: ["replyScroll"])
+        checkMouth(smiling: false)
         next.tap()
         check(idle)
         XCTAssertEqual(element("face").frame.midX, center, accuracy: 5)
@@ -129,6 +209,57 @@ final class HeyMacUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.count, 0)
         element("face").tap()
         check("Listening...")
+    }
+
+    private func checkCanceled() {
+        let notice = element("cancellation")
+        XCTAssertTrue(notice.waitForExistence(timeout: 2))
+        XCTAssertEqual(notice.label, "Chat canceled")
+        XCTAssertTrue(BezelCheck.safeBounds(app.frame).contains(notice.frame))
+        let capture = XCUIScreen.main.screenshot()
+        BezelCheck.check(app, shot: capture)
+        let shot = XCTAttachment(screenshot: capture)
+        shot.name = "Chat canceled"
+        shot.lifetime = .keepAlways
+        add(shot)
+        check(idle)
+        XCTAssertTrue(notice.waitForNonExistence(timeout: 3))
+    }
+
+    func testDoubleTapWakesOnceThenFaceCancels() {
+        launch("idle")
+        element("face").doubleTap()
+        check("Listening...")
+        element("face").tap()
+        checkCanceled()
+        element("face").tap()
+        check("Listening...")
+    }
+
+    func testBackgroundTapCancelsFollowUpAndClearsReply() {
+        launch("flow")
+        for _ in 0..<5 { app.buttons["advance"].tap() }
+        check("Listening...", panel: ["replyScroll"])
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.84, dy: 0.68)).tap()
+        checkCanceled()
+    }
+
+    func testVoiceCommandCancelsLocally() {
+        for phrase in ["Idle.", "Back to idle!", "Go rest", "Hey Mac, GO back to idling!"] {
+            app.launchEnvironment["HEYMAC_TEST_COMMAND"] = phrase
+            launch("voiceCancel")
+            check("Listening...")
+            app.buttons["advance"].tap()
+            checkCanceled()
+        }
+    }
+
+    func testMentioningIdleInAQuestionDoesNotCancel() {
+        launch("mentionIdle")
+        app.buttons["advance"].tap()
+        check("Thinking...", panel: ["transcript"])
+        XCTAssertEqual(element("transcript").label, "When will the engine go back to idle?")
+        XCTAssertFalse(element("cancellation").exists)
     }
 
     func testBackgroundTapAndHoldInStandby() {

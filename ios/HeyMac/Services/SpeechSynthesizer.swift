@@ -2,9 +2,53 @@ import Foundation
 import AVFoundation
 import Combine
 
+/// Only the face subscribes to playback updates.
+@MainActor
+final class SpeechMouth: ObservableObject {
+    @Published private(set) var opening: CGFloat = 0
+    private var motion: Task<Void, Never>?
+
+    func reset() {
+        motion?.cancel()
+        motion = nil
+        if opening != 0 { opening = 0 }
+    }
+
+    func follow(_ player: AVAudioPlayer) {
+        reset()
+        motion = Task { [weak self, weak player] in
+            while !Task.isCancelled, let self, let player {
+                player.updateMeters()
+                let power = CGFloat(player.averagePower(forChannel: 0))
+                let target = player.isPlaying ? min(1, max(0, (power + 44) / 32)) : 0
+                let next = opening + (target - opening) * (target > opening ? 0.65 : 0.42)
+                let value = next < 0.025 ? 0 : next
+                if opening != value { opening = value }
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
+    }
+
+    func word(length: Int) {
+        motion?.cancel()
+        // Word boundaries give an onset, but no duration. Decay even before a long pause.
+        let frames = min(10, 4 + length)
+        let peak = min(0.9, 0.38 + CGFloat(length) * 0.08)
+        motion = Task { [weak self] in
+            for frame in 1...frames {
+                guard !Task.isCancelled, let self else { return }
+                let target = frame <= 2 ? peak : peak * CGFloat(frames - frame) / CGFloat(frames - 2)
+                opening = frame == 1 ? (opening + target) / 2 : target
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
+    }
+}
+
 /// Text-to-speech: OpenAI gpt-4o-mini-tts when keyed, else best local AVSpeech voice.
 @MainActor
 class SpeechSynthesizer: NSObject, ObservableObject {
+    let mouth = SpeechMouth()
     @Published var isSpeaking: Bool = false
     /// Human-readable voice in use, e.g. "OpenAI coral" or "Samantha · en-US · default".
     @Published private(set) var voiceDescription: String = "system default"
@@ -18,6 +62,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     private let preferredLocalVoice: AVSpeechSynthesisVoice?
     private let openAIKey: String
     private let localVoiceDescription: String
+    private var activeUtterance: AVSpeechUtterance?
     private var audioPlayer: AVAudioPlayer?
     private var speakTask: Task<Void, Never>?
     private var onComplete: (() -> Void)?
@@ -41,6 +86,8 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         }
         super.init()
         synthesizer.delegate = self
+        NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
+                                               name: AVAudioSession.interruptionNotification, object: nil)
 
         if !openAIKey.isEmpty {
             voiceDescription = "OpenAI \(Self.openAIVoice) · \(Self.openAIModel)"
@@ -52,14 +99,14 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
     /// Speak the given text. Calls onComplete when playback finishes or is stopped.
     func speak(_ text: String, onComplete: (() -> Void)? = nil) {
-        stopPlaybackOnly()
+        stop()
         self.onComplete = onComplete
         speakGeneration += 1
         let generation = speakGeneration
 
         configureAudioSession()
 
-        if !openAIKey.isEmpty {
+        if usesCloudTTS || playbackFixture != nil {
             isSpeaking = true
             speakTask = Task { [weak self] in
                 await self?.speakWithOpenAI(text, generation: generation)
@@ -69,13 +116,21 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         }
     }
 
+    @objc private nonisolated func interrupted(_ notification: Notification) {
+        guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              type == AVAudioSession.InterruptionType.began.rawValue else { return }
+        Task { @MainActor in
+            if isSpeaking { stop() }
+        }
+    }
+
     /// Stop speaking and cancel any in-flight OpenAI request.
     func stop() {
         speakTask?.cancel()
         speakTask = nil
         stopPlaybackOnly()
         synthesizer.stopSpeaking(at: .immediate)
-        finishSpeaking(completed: false)
+        finishSpeaking()
     }
 
     // MARK: - OpenAI
@@ -88,27 +143,48 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
             player.volume = 1.0
+            player.isMeteringEnabled = true
             player.prepareToPlay()
             audioPlayer = player
 
             guard player.play() else {
                 throw TTSError.playbackFailed
             }
+            mouth.follow(player)
             lastError = nil
             voiceDescription = "OpenAI \(Self.openAIVoice) · \(Self.openAIModel)"
-        } catch is CancellationError {
-            return
         } catch {
             let message = error.localizedDescription
-            NSLog("[TTS] OpenAI failed (%@); falling back to local", message)
             guard !Task.isCancelled, generation == speakGeneration else { return }
+            stopPlaybackOnly()
             lastError = message
             voiceDescription = "Local fallback · \(localVoiceDescription)"
             speakLocally(text)
         }
     }
 
+    private var playbackFixture: String? {
+        #if DEBUG
+        let mode = ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"]
+        if mode == "meter" || mode == "fallback" { return mode }
+        #endif
+        return nil
+    }
+
     private func fetchOpenAISpeech(text: String) async throws -> Data {
+        #if DEBUG
+        if let fixture = playbackFixture {
+            try await Task.sleep(for: .seconds(2))
+            guard fixture == "meter" else { throw TTSError.playbackFailed }
+            // Mono PCM at 8 kHz, alternating one second of tone and silence.
+            var wave = Data(base64Encoded: "UklGRiR3AQBXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQB3AQA=")!
+            for sample in 0..<48000 {
+                var value = Int16(sample % 16000 < 8000 ? 4000 * sin(Double(sample) * 0.25) : 0)
+                withUnsafeBytes(of: &value) { wave.append(contentsOf: $0) }
+            }
+            return wave
+        }
+        #endif
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/speech")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
@@ -129,29 +205,9 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             throw TTSError.invalidResponse
         }
         guard http.statusCode == 200 else {
-            let message = String(data: data, encoding: .utf8) ?? ""
-            if let friendly = Self.friendlyOpenAIError(from: message) {
-                throw TTSError.httpError(http.statusCode, friendly)
-            }
-            throw TTSError.httpError(http.statusCode, message)
+            throw TTSError.httpError(http.statusCode)
         }
         return data
-    }
-
-    private static func friendlyOpenAIError(from body: String) -> String? {
-        guard
-            let data = body.data(using: .utf8),
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let error = json["error"] as? [String: Any]
-        else {
-            return nil
-        }
-        let code = error["code"] as? String
-        let message = error["message"] as? String
-        if code == "insufficient_quota" {
-            return "OpenAI quota exceeded — add billing at platform.openai.com"
-        }
-        return message
     }
 
     // MARK: - Local AVSpeech
@@ -164,6 +220,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         utterance.volume = 1.0
 
         isSpeaking = true
+        activeUtterance = utterance
         synthesizer.speak(utterance)
     }
 
@@ -183,17 +240,14 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         audioPlayer = nil
     }
 
-    private func finishSpeaking(completed: Bool) {
-        guard isSpeaking || onComplete != nil else { return }
+    private func finishSpeaking() {
+        mouth.reset()
+        activeUtterance = nil
+        audioPlayer = nil
         isSpeaking = false
         let callback = onComplete
         onComplete = nil
-        if completed {
-            callback?()
-        } else {
-            // Barge-in / stop: still resume the awaiter so the turn can unwind.
-            callback?()
-        }
+        callback?()
     }
 
     /// Prefer Premium > Enhanced > Default among English voices (skip novelty/personal).
@@ -248,41 +302,54 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 }
 
 extension SpeechSynthesizer: AVSpeechSynthesizerDelegate {
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                                       willSpeakRangeOfSpeechString range: NSRange,
+                                       utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
         Task { @MainActor in
-            finishSpeaking(completed: true)
+            guard activeUtterance.map(ObjectIdentifier.init) == id else { return }
+            mouth.word(length: range.length)
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            guard activeUtterance.map(ObjectIdentifier.init) == id else { return }
+            finishSpeaking()
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in
-            // stop() already calls finishSpeaking; avoid double-complete if still set.
-            if onComplete != nil || isSpeaking {
-                finishSpeaking(completed: false)
-            }
-        }
+        speechSynthesizer(synthesizer, didFinish: utterance)
     }
 }
 
 extension SpeechSynthesizer: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor in
-            finishSpeaking(completed: true)
+            guard audioPlayer === player else { return }
+            if !flag { lastError = TTSError.playbackFailed.localizedDescription }
+            finishSpeaking()
         }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        audioPlayerDidFinishPlaying(player, successfully: false)
     }
 }
 
 private enum TTSError: LocalizedError {
     case invalidResponse
-    case httpError(Int, String)
+    case httpError(Int)
     case playbackFailed
 
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
             return "Invalid TTS response"
-        case .httpError(let code, let body):
-            return "TTS HTTP \(code): \(body.prefix(200))"
+        case .httpError(let code):
+            return "TTS HTTP \(code)"
         case .playbackFailed:
             return "Could not start audio playback"
         }

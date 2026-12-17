@@ -23,6 +23,49 @@ final class ServiceFlowTests: XCTestCase {
         BezelCheck.check(app, shot: XCUIScreen.main.screenshot())
     }
 
+    func testComparisonKeepsSpokenOrderAndExpires() {
+        launch("products")
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, "Alpha FI, quieter. Beta FI, longer battery. Pick Alpha for quiet.")
+        expectValue("advance", "Pick Alpha for quiet.\nAlpha FI — quieter https://shop.example/a\nBeta FI — longer battery https://shop.example/b")
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Beta lasts longer.", timeout: 5))
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Which options?", timeout: 5))
+    }
+
+    func testUnknownProductPageCannotBecomeRecommendation() {
+        launch("badPage")
+        expectValue("face", "Listening...")
+        XCTAssertEqual(item("error").label, "Invalid response from API")
+        XCTAssertFalse(item("replyScroll").exists)
+    }
+
+    func testLocalSpeechIgnoresEchoThenAcceptsInterruption() {
+        launch("local")
+        expectValue("face", "Speaking...")
+        app.buttons["advance"].tap()
+        expectValue("advance", "echo")
+        expectValue("face", "Speaking...")
+        app.buttons["advance"].tap()
+        expectValue("face", "Thinking...")
+        XCTAssertEqual(item("transcript").label, "What about tomorrow?")
+        XCTAssertFalse(item("replyScroll").exists)
+    }
+
+    func testCloudSpeechIgnoresInputUntilPlaybackStops() {
+        launch("cloud")
+        expectValue("face", "Speaking...")
+        app.buttons["advance"].tap()
+        expectValue("advance", "echo")
+        app.buttons["advance"].tap()
+        expectValue("advance", "interrupt")
+        expectValue("face", "Speaking...")
+        item("face").press(forDuration: 2.3)
+        expectValue("face", "Muted")
+        XCTAssertFalse(item("replyScroll").exists)
+    }
+
     func testDisconnectedRequestShowsErrorAndResumesListening() {
         launch("offline")
         XCTAssertTrue(item("error").waitForExistence(timeout: 5))
@@ -30,6 +73,22 @@ final class ServiceFlowTests: XCTestCase {
         expectValue("face", "Listening...")
         XCTAssertFalse(item("replyScroll").exists)
         XCTAssertFalse(item("transcript").exists)
+    }
+
+    func testRetryClearsNetworkError() {
+        launch("offline")
+        XCTAssertTrue(item("error").waitForExistence(timeout: 5))
+        app.buttons["advance"].tap()
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, "Back online.")
+        XCTAssertFalse(item("error").exists)
+    }
+
+    func testEmptyReplyReturnsToListeningWithoutSpeaking() {
+        launch("empty")
+        XCTAssertTrue(item("error").waitForExistence(timeout: 5))
+        expectValue("face", "Listening...")
+        XCTAssertFalse(item("replyScroll").exists)
     }
 
     func testPartialReplyAppearsBeforeSpeech() {
@@ -49,8 +108,8 @@ final class ServiceFlowTests: XCTestCase {
         item("face").press(forDuration: 2.3)
         expectValue("face", "Muted")
         app.buttons["advance"].tap()
-        // Wait for the actual stale result to reach the view model before checking.
-        expectValue("advance", "Clear skies.")
+        // The delayed search must unwind before another provider round.
+        expectValue("advance", "cancelled")
         expectValue("face", "Muted")
         for id in ["transcript", "replyScroll", "error"] {
             XCTAssertFalse(item(id).exists, id)

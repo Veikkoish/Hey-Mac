@@ -62,6 +62,12 @@ class ExpressionManager: ObservableObject {
     private func transitionTo(_ newState: ExpressionState) {
         transitionTask?.cancel()
 
+        // SwiftUI interpolates this pair in either direction, including mid-turn reversals.
+        if currentState != .neutral && newState != .neutral {
+            completeTransition(to: newState)
+            return
+        }
+
         // Find transition from the visual start state (current, or mid-flight origin).
         let fromState = currentState
         if let transitionAnim = findTransition(from: fromState.rawValue, to: newState.rawValue) {

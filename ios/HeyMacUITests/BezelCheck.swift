@@ -22,7 +22,7 @@ enum BezelCheck {
     }
 
     // Render upright at one sample per point, including non-accessible artwork.
-    private static func pixels(_ shot: XCUIScreenshot, size: CGSize) -> [UInt8] {
+    static func pixels(_ shot: XCUIScreenshot, size: CGSize) -> [UInt8] {
         let w = Int(size.width), h = Int(size.height)
         var bytes = [UInt8](repeating: 0, count: w * h * 4)
         bytes.withUnsafeMutableBytes { buffer in
