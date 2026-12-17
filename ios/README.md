@@ -252,3 +252,12 @@ splits a buffered message into two chunks in Debug.
 Before a release, check real microphone permissions, wake recognition, interruptions,
 audio playback and a live search on the intended device. The simulator fixtures
 cannot verify audio quality, provider availability or network latency.
+
+### Places
+
+With Tavily, ask “Find hardware stores near Kallio in Helsinki”, then
+“Send directions to the second one”. Branch and address must be quoted
+from one page. Reported hours may change. Without comparable source
+distances, use the name or ordinal. Google Maps chooses the origin on
+the receiving phone. No Google API key or location access required.
+Use ./check-models.sh for local URL, evidence and selection checks.

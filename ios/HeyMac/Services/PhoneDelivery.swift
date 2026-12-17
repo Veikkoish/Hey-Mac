@@ -14,10 +14,10 @@ struct PhoneRequest {
             selection = String(command.dropFirst(5))
                 .replacingOccurrences(of: #"^(me )?(the )?"#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"( to my phone| to me| please)$"#, with: "", options: .regularExpression)
-        } else if let suffix = words.range(of: #" and (please )?send (me (both|them|the results|the links)|it to my phone|them to my phone)$"#, options: .regularExpression),
+        } else if let suffix = words.range(of: #" and (please )?send (me (both|them|the results|the links|directions)|it to my phone|them to my phone)$"#, options: .regularExpression),
                   words.range(of: #"^(compare|find|research|look up) "#, options: .regularExpression) != nil {
             question = String(text.prefix(words.distance(from: words.startIndex, to: suffix.lowerBound)))
-            selection = words.hasSuffix("both") ? "both" : "all"
+            selection = words.hasSuffix("both") ? "both" : (words.hasSuffix("directions") ? "directions" : "all")
         } else { return nil }
     }
 }
@@ -26,6 +26,36 @@ struct PhoneNote {
     let body: String
     let link: URL
     let title: String
+
+    init?(research: Research, selection: String) {
+        switch research {
+        case .products(let comparison):
+            self.init(comparison: comparison, selection: selection)
+        case .places(let places):
+            let target = selection.replacingOccurrences(of: #"^directions to (the )?"#, with: "", options: .regularExpression)
+            let items = places.branches
+            let index: Int
+            switch target {
+            case "directions", "that", "it", "there", "all":
+                guard items.count == 1 else { return nil }
+                index = 0
+            case "closest", "closest one", "nearest", "nearest one":
+                guard let closest = places.closest else { return nil }
+                index = closest
+            case "first", "first one": index = 0
+            case "second", "second one": index = 1
+            case "third", "third one": index = 2
+            default:
+                let matches = items.indices.filter { items[$0].name.lowercased() == target }
+                guard matches.count == 1 else { return nil }
+                index = matches[0]
+            }
+            guard items.indices.contains(index) else { return nil }
+            let branch = items[index]
+            self.init(body: "Directions to " + branch.summary + "\n" + branch.directions.absoluteString,
+                      link: branch.directions, title: "Directions to " + branch.name)
+        }
+    }
 
     init?(comparison: Comparison, selection: String) {
         let items = comparison.products

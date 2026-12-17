@@ -365,3 +365,34 @@ mocked acceptance, clarification and duplicate suppression. Inspected the
 delivery screenshot. Rebuilt and repeated the affected flow after hashing.
 Unsigned device Debug compiled before that change. Standalone selection
 checks passed with ./ios/check-models.sh. No physical or live send test.
+
+### Phase 4 review
+
+Use the existing Tavily search and [Maps directions URLs](https://developers.google.com/maps/documentation/urls/get-started).
+No new service, location permission, stored desk location or billing setup.
+The model is instructed to ask for a missing area. Branch name and numbered
+address must occur on the same search page. Unquoted hours are discarded.
+Links include a labeled place ID when evidenced and omit origin. Multiple
+branches need explicit selection. “Closest” requires comparable quoted
+distances in m or km from the same reference with a unique minimum.
+These are reported distances, never ETAs. No geocoding or live opening
+status. Short search excerpts may miss a valid address. Review changed
+unverifiable branch output to a clarification instead of an API error.
+
+[Google Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search)
+offers place IDs, structured addresses and Enterprise-tier opening hours.
+Optional routing summaries can return duration with routing parameters at
+a higher tier. A directions URL alone provides no duration to Hey Mac.
+[Billing and a key](https://developers.google.com/maps/documentation/places/web-service/usage-and-billing)
+and [attribution and storage rules](https://developers.google.com/maps/documentation/places/web-service/policies)
+apply, including Google Maps branding and limited caching with an exception
+for IDs. [MapKit local search](https://developer.apple.com/documentation/mapkit/mklocalsearch/request)
+can use an area and natural language without a separate Google key. It
+doesn't supply Google IDs. Avoid transferring Apple search data into Google
+links. Compare actual Finnish branch coverage and holiday hours on the
+same Kallio query before adopting either provider. No live comparison yet.
+
+Xs simulator Debug and Release passed, 30 tests passed. Rebuilt and
+repeated the branch flow after adding comparable distances. Inspected
+the screenshot for branch, unverified hours and mock acceptance. Offline
+model checks covered encoding, IDs, origin, distance and missing evidence.

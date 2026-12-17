@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 work=$(mktemp -d)
 trap 'rm -f "$work/check"; rmdir "$work"' EXIT
 swiftc -module-cache-path "${TMPDIR:-/tmp}/heymac-swift-cache" \
-    HeyMac/Models/Conversation.swift HeyMac/Services/PhoneDelivery.swift \
+    HeyMac/Models/Conversation.swift HeyMac/Models/Places.swift HeyMac/Services/PhoneDelivery.swift \
     OfflineChecks/main.swift -o "$work/check"
 "$work/check"
 echo "Offline model checks passed"

@@ -60,11 +60,22 @@ actor ClaudeAPIClient {
                         .joined()
 
                     if stopReason == "tool_use", !toolUses.isEmpty {
+                        if toolUses.count == 1, let final = toolUses.first, final["name"] as? String == "list_places",
+                           tools.contains(where: { $0.name == "list_places" }), let input = final["input"] {
+                            guard let places = try? Places(json: Self.jsonString(from: input), pages: pages) else {
+                                continuation.yield(.complete("I couldn't verify the branch address. Which street and town?", nil))
+                                continuation.finish()
+                                return
+                            }
+                            continuation.yield(.complete(places.speech, .places(places)))
+                            continuation.finish()
+                            return
+                        }
                         if let final = toolUses.first(where: { $0["name"] as? String == "compare_products" }) {
                             guard toolUses.count == 1, tools.contains(where: { $0.name == "compare_products" }),
                                   let input = final["input"] else { throw ClaudeError.invalidResponse }
                             let comparison = try Comparison(json: Self.jsonString(from: input), pages: pages)
-                            continuation.yield(.complete(comparison.speech, comparison))
+                            continuation.yield(.complete(comparison.speech, .products(comparison)))
                             continuation.finish()
                             return
                         }
@@ -224,6 +235,30 @@ nonisolated struct ClaudeTool: @unchecked Sendable {
         ]
     }
 
+    static let listPlaces = ClaudeTool(
+        name: "list_places",
+        description: """
+        Finish a place search alone. Use 1-3 distinct branches in spoken order, preferably official pages.
+        Copy name and full numbered street address including town verbatim from the same numbered page.
+        Optional hours must be a short exact schedule quote, never infer open now. Only copy a placeID
+        explicitly identified as a Google place ID. Optional distance must be an exact quote like
+        "500 m from Kallio" for a straight-line distance from the requested landmark, never travel time.
+        If unclear ask a question instead.
+        """,
+        inputSchema: [
+            "type": "object", "required": ["branches"],
+            "properties": ["branches": [
+                "type": "array", "minItems": 1, "maxItems": 3,
+                "items": [
+                    "type": "object", "required": ["name", "address", "page"],
+                    "properties": ["name": ["type": "string"], "address": ["type": "string"],
+                                   "distance": ["type": "string"], "hours": ["type": "string"], "placeID": ["type": "string"],
+                                   "page": ["type": "integer"]]
+                ] as [String: Any]
+            ] as [String: Any]]
+        ]
+    )
+
     static let compareProducts = ClaudeTool(
         name: "compare_products",
         description: """
@@ -275,7 +310,7 @@ nonisolated struct ClaudeTool: @unchecked Sendable {
 enum StreamEvent: Sendable {
     case textDelta(String)
     case toolCall(name: String, inputJSON: String)
-    case complete(String, Comparison?)
+    case complete(String, Research?)
 }
 
 enum ClaudeError: Error, LocalizedError {
@@ -330,6 +365,14 @@ actor ServiceFixture {
         else { throw URLError(.badURL) }
         let payload: String
         switch name {
+        case "places":
+            if url.host == "api.tavily.com" {
+                payload = #"{"results":[{"url":"https://shop.example/store","title":"Tool House","content":"Testikatu 2, Helsinki"}]}"#
+            } else if (json["messages"] as? [Any])?.count == 1 {
+                payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"shop","name":"search_web","input":{"query":"hardware in Helsinki"}}]}"#
+            } else {
+                payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"places","name":"list_places","input":{"branches":[{"name":"Tool House","address":"Testikatu 2, Helsinki","page":1}]}}]}"#
+            }
         case "products", "badPage", "delivery":
             if url.host == "api.tavily.com" {
                 payload = #"{"results":[{"url":"https://shop.example/b","title":"Beta","content":"60 hours"},{"url":"http://shop.example/x"},{"url":"https://shop.example/a","title":"Alpha","content":"30 hours"}]}"#

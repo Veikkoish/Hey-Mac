@@ -33,6 +33,12 @@ final class ServiceFlowTests: XCTestCase {
         XCTAssertTrue(item("response").wait(for: \.label, toEqual: "I already tried that recently. Check your phone.", timeout: 5))
     }
 
+    func testBranchWithUnknownHoursAndMockDirections() {
+        launch("places")
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, "Tool House, Testikatu 2, Helsinki. Opening hours unverified. Pushover accepted the request.")
+    }
+
     func testComparisonKeepsSpokenOrderAndExpires() {
         launch("products")
         expectValue("face", "Speaking...")

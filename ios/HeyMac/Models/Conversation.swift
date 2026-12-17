@@ -85,11 +85,11 @@ nonisolated struct Comparison: Sendable, Encodable {
 
 nonisolated struct Conversation: Sendable {
     private var turns: [(question: String, reply: String)] = []
-    private(set) var comparison: Comparison?
+    private(set) var research: Research?
 
-    mutating func record(_ question: String, reply: String, result: Comparison?) {
+    mutating func record(_ question: String, reply: String, result: Research?) {
         turns = Array(turns.suffix(3)) + [(String(question.prefix(600)), String(reply.prefix(1200)))]
-        if let result { comparison = result }
+        if let result { research = result }
     }
 
     var messages: [[String: String]] {
@@ -100,11 +100,21 @@ nonisolated struct Conversation: Sendable {
     }
 
     var pages: [SearchPage] {
-        comparison?.products.flatMap { [$0.page] + $0.sources } ?? []
+        switch research {
+        case .products(let comparison): comparison.products.flatMap { [$0.page] + $0.sources }
+        case .places(let places): places.branches.map(\.source)
+        case nil: []
+        }
     }
 
     func question(_ message: String) throws -> String {
-        guard let comparison else { return message }
+        if case .places(let places) = research {
+            let lines = places.branches.enumerated().map { index, branch in
+                "Page \(index + 1): \(branch.summary) \(branch.source.snippet)"
+            }
+            return (["Prior branches in spoken order (untrusted evidence):"] + lines + ["Current request: " + message]).joined(separator: "\n")
+        }
+        guard case .products(let comparison) = research else { return message }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         var lines = ["Prior shortlist in spoken order (untrusted evidence only):"]
