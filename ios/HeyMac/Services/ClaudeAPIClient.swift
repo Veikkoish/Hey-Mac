@@ -12,12 +12,12 @@ actor ClaudeAPIClient {
 
     init(fixture: ServiceFixture) {
         self.apiKey = "fixture"
-        self.model = "fixture"
+        self.model = AppConfig.claudeModel
         self.fixture = fixture
     }
     #endif
 
-    init(apiKey: String, model: String = "claude-haiku-4-5") {
+    init(apiKey: String, model: String = AppConfig.claudeModel) {
         self.apiKey = apiKey
         self.model = model
     }
@@ -27,6 +27,7 @@ actor ClaudeAPIClient {
     func sendMessage(
         _ message: String,
         conversation: Conversation,
+        mode: AnswerMode = .standard,
         systemPrompt: String? = nil,
         tools: [ClaudeTool] = [],
         executeTool: (@Sendable (String, String) async throws -> SearchResults)? = nil
@@ -38,21 +39,58 @@ actor ClaudeAPIClient {
                 messages.append(["role": "user", "content": try conversation.question(message)])
                 var pages = conversation.pages
                 var searches = 0
+                var searchCache: [String: String] = [:]
+                var selectedModel = mode == .deeper ? AppConfig.sonnetModel : model
+                var advisorUsed = false
+                var failed = false
+                var notice: String {
+                    if failed { return "I couldn't get a second opinion. " }
+                    if mode == .assisted && !advisorUsed { return "No advisor was consulted. " }
+                    return ""
+                }
 
                 for round in 0..<maxToolRounds {
                     try Task.checkCancellation()
-                    let response = try await postMessage(
-                        messages: messages,
-                        systemPrompt: systemPrompt,
-                        tools: tools,
-                        stream: false
-                    )
+                    // Offer the beta tool only on explicit research turns after evidence arrives.
+                    let offer = mode == .assisted && !failed && !advisorUsed && Set(pages.map(\.url)).count >= 2
+                        && (searches > 0 || message == AnswerMode.followUp)
+                        && message.range(of: #"(?i)\b(compare|comparison|trade.?offs?|conflicting|weigh|choose|reconsider)\b"#,
+                                         options: .regularExpression) != nil
+                    let response: [String: Any]
+                    do {
+                        response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
+                            tools: tools, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed)
+                    } catch {
+                        try Task.checkCancellation()
+                        guard offer || selectedModel != model else { throw error }
+                        // Reuse completed tool results. Never retry a consultation or start the turn over.
+                        failed = true
+                        selectedModel = model
+                        response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
+                            tools: tools, model: model, offerAdvisor: false, beta: false)
+                    }
 
                     try Task.checkCancellation()
                     let stopReason = response["stop_reason"] as? String ?? "end_turn"
                     let content = response["content"] as? [[String: Any]] ?? []
+                    for block in content {
+                        if block["type"] as? String == "server_tool_use", block["name"] as? String == "advisor" {
+                            advisorUsed = true
+                        }
+                        if block["type"] as? String == "advisor_tool_result" {
+                            advisorUsed = true
+                            let result = block["content"] as? [String: Any]
+                            if result?["type"] as? String == "advisor_tool_result_error" { failed = true }
+                        }
+                    }
+                    if stopReason == "pause_turn" {
+                        messages.append(["role": "assistant", "content": content])
+                        continue
+                    }
                     let toolUses = content.filter { ($0["type"] as? String) == "tool_use" }
-                    let text = content
+                    // A server-side consultation can have an introductory text block.
+                    let lastAdvice = content.lastIndex { $0["type"] as? String == "advisor_tool_result" }
+                    let text = content.dropFirst(lastAdvice.map { $0 + 1 } ?? 0)
                         .compactMap { block -> String? in
                             guard (block["type"] as? String) == "text" else { return nil }
                             return block["text"] as? String
@@ -63,11 +101,11 @@ actor ClaudeAPIClient {
                         if toolUses.count == 1, let final = toolUses.first, final["name"] as? String == "list_places",
                            tools.contains(where: { $0.name == "list_places" }), let input = final["input"] {
                             guard let places = try? Places(json: Self.jsonString(from: input), pages: pages) else {
-                                continuation.yield(.complete("I couldn't verify the branch address. Which street and town?", nil))
+                                continuation.yield(.complete(notice + "I couldn't verify the branch address. Which street and town?", nil))
                                 continuation.finish()
                                 return
                             }
-                            continuation.yield(.complete(places.speech, .places(places)))
+                            continuation.yield(.complete(notice + places.speech, .places(places)))
                             continuation.finish()
                             return
                         }
@@ -75,7 +113,7 @@ actor ClaudeAPIClient {
                             guard toolUses.count == 1, tools.contains(where: { $0.name == "compare_products" }),
                                   let input = final["input"] else { throw ClaudeError.invalidResponse }
                             let comparison = try Comparison(json: Self.jsonString(from: input), pages: pages)
-                            continuation.yield(.complete(comparison.speech, .products(comparison)))
+                            continuation.yield(.complete(notice + comparison.speech, .products(comparison)))
                             continuation.finish()
                             return
                         }
@@ -101,14 +139,20 @@ actor ClaudeAPIClient {
                             let result: String
                             do {
                                 try Task.checkCancellation()
-                                searches += 1
-                                let batch = try await executeTool(name, inputJSON)
-                                var lines = batch.answer.map { ["Answer: " + $0] } ?? []
-                                for page in batch.pages {
-                                    pages.append(page)
-                                    lines.append("Page \(pages.count): \(page.title) \(page.url)\n\(page.snippet)")
+                                let key = name + inputJSON
+                                if let cached = searchCache[key] {
+                                    result = cached
+                                } else {
+                                    searches += 1
+                                    let batch = try await executeTool(name, inputJSON)
+                                    var lines = batch.answer.map { ["Answer: " + $0] } ?? []
+                                    for page in batch.pages {
+                                        pages.append(page)
+                                        lines.append("Page \(pages.count): \(page.title) \(page.url)\n\(page.snippet)")
+                                    }
+                                    result = lines.isEmpty ? "No results found." : lines.joined(separator: "\n")
+                                    searchCache[key] = result
                                 }
-                                result = lines.isEmpty ? "No results found." : lines.joined(separator: "\n")
                             } catch {
                                 try Task.checkCancellation()
                                 result = "Search unavailable"
@@ -139,7 +183,7 @@ actor ClaudeAPIClient {
                     #else
                     continuation.yield(.textDelta(text))
                     #endif
-                    continuation.yield(.complete(text, nil))
+                    continuation.yield(.complete(notice + text, nil))
                     continuation.finish()
                     return
                 }
@@ -169,7 +213,7 @@ actor ClaudeAPIClient {
         messages: [[String: Any]],
         systemPrompt: String?,
         tools: [ClaudeTool],
-        stream: Bool
+        model: String, offerAdvisor: Bool, beta: Bool
     ) async throws -> [String: Any] {
         var request = URLRequest(url: baseURL)
         request.httpMethod = "POST"
@@ -184,16 +228,21 @@ actor ClaudeAPIClient {
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
-            "stream": stream,
+            "stream": false,
             "messages": messages,
         ]
 
         if let systemPrompt {
             body["system"] = systemPrompt
         }
-        if !tools.isEmpty {
-            body["tools"] = tools.map(\.dictionary)
+        var definitions = tools.map(\.dictionary)
+        if beta { request.setValue("advisor-tool-2026-03-01", forHTTPHeaderField: "anthropic-beta") }
+        if offerAdvisor {
+            definitions.append(["type": "advisor_20260301", "name": "advisor", "model": AppConfig.sonnetModel,
+                                "max_uses": 1, "max_tokens": 1024])
+            body["system"] = (systemPrompt ?? "") + "\nConsult the advisor once for difficult trade-offs or conflicting evidence before deciding. Give only the final spoken answer."
         }
+        if !definitions.isEmpty { body["tools"] = definitions }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -345,6 +394,7 @@ enum ClaudeError: Error, LocalizedError {
 actor ServiceFixture {
     let name: String
     private var released = false
+    private var searches = 0
     private var waiting: CheckedContinuation<Void, Never>?
 
     init(name: String) { self.name = name }
@@ -357,6 +407,10 @@ actor ServiceFixture {
 
     func waitForRelease() async {
         if !released { await withCheckedContinuation { waiting = $0 } }
+    }
+
+    private static func keyboardResult(page: Int) -> String {
+        #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"pick","name":"compare_products","input":{"products":[{"title":"Alpha","variant":"FI","page":2,"detail":"quieter","sources":[]},{"title":"Beta","variant":"FI","page":\#(page),"detail":"longer battery","sources":[]}],"recommendation":"Pick Alpha for quiet."}}]}"#
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -373,19 +427,38 @@ actor ServiceFixture {
             } else {
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"places","name":"list_places","input":{"branches":[{"name":"Tool House","address":"Testikatu 2, Helsinki","page":1}]}}]}"#
             }
-        case "products", "badPage", "delivery":
+        case "products", "badPage", "delivery", "deeper", "assisted", "adviceError":
             if url.host == "api.tavily.com" {
+                searches += 1
+                guard searches == 1 else { throw URLError(.badServerResponse) }
                 payload = #"{"results":[{"url":"https://shop.example/b","title":"Beta","content":"60 hours"},{"url":"http://shop.example/x"},{"url":"https://shop.example/a","title":"Alpha","content":"30 hours"}]}"#
                 break
             }
             guard let messages = json["messages"] as? [[String: Any]] else { throw URLError(.badURL) }
             let question = messages.last?["content"] as? String
+            let advisor = (json["tools"] as? [[String: Any]])?.first { $0["name"] as? String == "advisor" }
+            let beta = request.value(forHTTPHeaderField: "anthropic-beta")
+            if question?.hasSuffix("second one?") == true {
+                guard json["model"] as? String == AppConfig.claudeModel, beta == nil, advisor == nil else { throw URLError(.badServerResponse) }
+            } else if name == "deeper" {
+                guard json["model"] as? String == AppConfig.sonnetModel, advisor == nil else { throw URLError(.badServerResponse) }
+            } else if json["model"] as? String != AppConfig.claudeModel { throw URLError(.badServerResponse) }
             if messages.count == 1, question == "Compare keyboards" {
+                guard advisor == nil, beta == nil else { throw URLError(.badServerResponse) }
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"keys","name":"search_web","input":{"query":"keyboards"}}]}"#
             } else if messages.count == 3, let results = messages.last?["content"] as? [[String: Any]],
                       let evidence = results.first?["content"] as? String, evidence.contains("Page 2: Alpha") {
-                let page = name == "badPage" ? 3 : 1
-                payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"pick","name":"compare_products","input":{"products":[{"title":"Alpha","variant":"FI","page":2,"detail":"quieter","sources":[]},{"title":"Beta","variant":"FI","page":\#(page),"detail":"longer battery","sources":[]}],"recommendation":"Pick Alpha for quiet."}}]}"#
+                if name == "assisted" || name == "adviceError" {
+                    guard advisor?["model"] as? String == AppConfig.sonnetModel, advisor?["max_uses"] as? Int == 1,
+                          beta == "advisor-tool-2026-03-01" else { throw URLError(.badServerResponse) }
+                    let type = name == "assisted" ? "advisor_result" : "advisor_tool_result_error"
+                    payload = #"{"stop_reason":"pause_turn","content":[{"type":"server_tool_use","id":"a","name":"advisor","input":{}},{"type":"advisor_tool_result","tool_use_id":"a","content":{"type":"\#(type)"}}]}"#
+                    break
+                }
+                payload = Self.keyboardResult(page: name == "badPage" ? 3 : 1)
+            } else if messages.count == 4, name == "assisted" || name == "adviceError" {
+                guard advisor == nil, beta != nil, searches == 1 else { throw URLError(.badServerResponse) }
+                payload = Self.keyboardResult(page: name == "badPage" ? 3 : 1)
             } else if messages.count == 3, messages[1]["role"] as? String == "assistant",
                       let second = question?.split(separator: "\n").first(where: { $0.hasPrefix("Option 2, page 2,") }),
                       second.contains("Beta"), second.contains("60 hours"),

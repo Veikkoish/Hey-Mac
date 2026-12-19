@@ -14,10 +14,13 @@ struct PhoneRequest {
             selection = String(command.dropFirst(5))
                 .replacingOccurrences(of: #"^(me )?(the )?"#, with: "", options: .regularExpression)
                 .replacingOccurrences(of: #"( to my phone| to me| please)$"#, with: "", options: .regularExpression)
-        } else if let suffix = words.range(of: #" and (please )?send (me (both|them|the results|the links|directions)|it to my phone|them to my phone)$"#, options: .regularExpression),
+        } else if let suffix = words.range(of: #" and (please )?send (me (both|them|that|the results|the links|directions)|directions|it to my phone|them to my phone)$"#, options: .regularExpression),
                   words.range(of: #"^(compare|find|research|look up) "#, options: .regularExpression) != nil {
             question = String(text.prefix(words.distance(from: words.startIndex, to: suffix.lowerBound)))
-            selection = words.hasSuffix("both") ? "both" : (words.hasSuffix("directions") ? "directions" : "all")
+            if words.hasSuffix("it to my phone") || words.hasSuffix("me that") { selection = "that" }
+            else if words.hasSuffix("both") { selection = "both" }
+            else if words.hasSuffix("directions") { selection = "directions" }
+            else { selection = "all" }
         } else { return nil }
     }
 }

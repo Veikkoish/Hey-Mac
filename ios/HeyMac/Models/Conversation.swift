@@ -87,9 +87,19 @@ nonisolated struct Conversation: Sendable {
     private var turns: [(question: String, reply: String)] = []
     private(set) var research: Research?
 
+    // Retain evidence for model follow-ups while revoking implicit phone selection
+    // when a new lookup has superseded the previous result.
+    private var selectable = false
+    var phoneResult: Research? { selectable ? research : nil }
+
+    mutating func invalidateSelection() { selectable = false }
+
     mutating func record(_ question: String, reply: String, result: Research?) {
         turns = Array(turns.suffix(3)) + [(String(question.prefix(600)), String(reply.prefix(1200)))]
-        if let result { research = result }
+        if let result {
+            research = result
+            selectable = true
+        }
     }
 
     var messages: [[String: String]] {

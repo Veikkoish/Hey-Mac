@@ -274,3 +274,16 @@ Mute and chat cancellation leave timers alone. No Claude key is needed.
 Names and deadlines persist locally. Timer commands bypass chat history,
 web searches and cloud TTS. Offline voice input requires on-device speech
 recognition support for the configured language.
+
+### One-request model choice
+
+“Think harder, compare these keyboards” and “Get a second opinion” use
+Sonnet 4.6 for this request only. Say the latter during an active conversation
+to revisit the preceding question. The next ordinary request uses Haiku 4.5.
+
+“Consult an advisor, compare these keyboards” keeps Haiku in charge.
+The app offers one Sonnet consultation for explicit comparisons or
+trade-offs after obtaining at least two distinct sources. “Consult an
+advisor” alone can use the current shortlist. The advisor receives the
+conversation and tool evidence. Both opt-in modes may cost more. Automatic
+escalation is disabled. Local commands bypass model selection.

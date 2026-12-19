@@ -45,6 +45,21 @@ final class ServiceFlowTests: XCTestCase {
         XCTAssertEqual(item("response").label, "Pasta has 9 minutes left. No alert scheduled. Check notification settings.")
     }
 
+    private func checkResearchMode(_ scenario: String, prefix: String = "") {
+        launch(scenario)
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, prefix + "Alpha FI, quieter. Beta FI, longer battery. Pick Alpha for quiet.")
+        expectValue("advance", "Pick Alpha for quiet.\nAlpha FI — quieter https://shop.example/a\nBeta FI — longer battery https://shop.example/b")
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Beta lasts longer.", timeout: 5))
+    }
+
+    func testDeeperRequestResetsAfterResearch() { checkResearchMode("deeper") }
+    func testAdviceAfterEvidenceOnlyOnce() { checkResearchMode("assisted") }
+    func testAdviceFailureKeepsEvidence() {
+        checkResearchMode("adviceError", prefix: "I couldn't get a second opinion. ")
+    }
+
     func testComparisonKeepsSpokenOrderAndExpires() {
         launch("products")
         expectValue("face", "Speaking...")

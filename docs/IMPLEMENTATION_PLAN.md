@@ -419,3 +419,46 @@ transitions, recognition and Focus behavior still require hardware.
 Xs 18.6 simulator Debug and Release passed, 31 tests passed. Rebuilt and
 repeated the timer flow after review fixes. Inspected timer screenshot
 with denied permission. Alert tests used only mocks.
+
+### Phase 6 review
+
+Per-request mode is parsed before local actions and applied only to model
+requests. Sonnet 4.6 can answer directly. Haiku 4.5 remains the default.
+The [Anthropic advisor reference](https://platform.claude.com/docs/en/agents-and-tools/tool-use/advisor-tool)
+lists this pairing, beta header advisor-tool-2026-03-01 and tool type
+advisor_20260301. Explicit “Consult an advisor” enables one optional
+consultation on a comparison with two distinct sources. Cap advisor output
+at 1024 tokens and max_uses at one. Keep the existing five-round limit.
+No automatic escalation. The advisor sees bounded session and search
+content. Keys stay in request headers or provider-specific transports.
+
+Review caught stale phone instructions, possible pre-consultation speech
+and repeated search work during fallback. Updated the prompt, use only
+text after the last advisor result, and reuse successful search results
+within a request. Failed advice is disclosed. Rejected enhanced requests
+can continue on Haiku with existing evidence. The sender runs outside the
+tool loop and only after the terminal answer.
+
+Offline comparison uses the same keyboard evidence in all three modes.
+Fixtures check model selection, budget, pause/resume, error handling,
+spoken order and linked summaries. They cannot establish actual answer
+quality, account access, token spend or latency. Keep automatic escalation
+off pending the mounted comparison and pricing review.
+
+Xs simulator Debug and Release compiled and 34 UI tests passed in the
+phase review. Inspected the assisted comparison screenshot. Unsigned iOS
+Debug and Release compiled separately. No installation or hardware tests.
+
+### Integrated review
+
+A failed fresh lookup could leave old results selectable. Invalidate phone
+selection on new searches, upfront requests and errors while retaining
+bounded context for follow-ups. A singular upfront “send it” with multiple
+results now asks which one. Added standalone regressions for both.
+
+Final Debug and Release Xs builds passed. A concurrent unsigned build
+locked Xcode's database before testing. After it finished, ./ios/test.sh
+passed all 34 tests with zero failures on iPhone Xs simulator iOS 18.6,
+including the existing face, bezel, mute and conversation regressions.
+All four phase screenshots were reviewed. ./ios/check-models.sh passed.
+No live Pushover, paid service activation, cloud inference or device test.

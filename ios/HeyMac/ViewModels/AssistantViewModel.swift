@@ -51,7 +51,7 @@ class AssistantViewModel: ObservableObject {
         RULES:
         - Always answer the question with a real, correct fact or action. Personality is seasoning, not the meal.
         - Keep it short: usually one short sentence, often under ~12 words. No lists, preamble, or "as an AI".
-        - Resolve follow-ups in spoken order. Ask if ambiguous. Phone delivery is unavailable. Never claim to send.
+        - Resolve follow-ups in spoken order. Ask if ambiguous. Keep model names and links out of spoken answers.
         - Never invent prices, URLs or availability. Without search, disclose that current offers cannot be verified.
         - Dry / weird tone is fine. Never sacrifice the actual answer for a bit.
         - Do not claim to send, deliver or schedule anything. The app handles actions separately.
@@ -94,7 +94,7 @@ class AssistantViewModel: ObservableObject {
                 await handleCompletedUtterance(response.contains("accepted") ? "Send me that" : "Send me both")
                 return
             }
-            if scenario == "products", state == .speaking {
+            if ["products", "deeper", "assisted", "adviceError"].contains(scenario ?? ""), state == .speaking {
                 await finishTurn(resumeListening: true)
                 if response == "Beta lasts longer." {
                     expireSession()
@@ -155,7 +155,7 @@ class AssistantViewModel: ObservableObject {
         state = .wakeListening
         guard !didLaunchScenario else { return }
         didLaunchScenario = true
-        if ["offline", "partial", "late", "empty", "places", "products", "badPage", "delivery"].contains(name) {
+        if ["offline", "partial", "late", "empty", "places", "products", "badPage", "delivery", "deeper", "assisted", "adviceError"].contains(name) {
             let fixture = ServiceFixture(name: name)
             serviceFixture = fixture
             claudeClient = ClaudeAPIClient(fixture: fixture)
@@ -164,8 +164,9 @@ class AssistantViewModel: ObservableObject {
                 await handleCompletedUtterance("Hey Mac, find hardware in Helsinki and send me directions")
                 return
             }
-            let question = ["products", "badPage", "delivery"].contains(name) ? "Compare keyboards" : "What is the weather?"
-            await handleCompletedUtterance("Hey Mac, " + question + (name == "delivery" ? " and send me both" : ""))
+            let question = ["products", "badPage", "delivery", "deeper", "assisted", "adviceError"].contains(name) ? "Compare keyboards" : "What is the weather?"
+            let prefix = name == "deeper" ? "Think harder, " : (["assisted", "adviceError"].contains(name) ? "Consult an advisor, " : "")
+            await handleCompletedUtterance("Hey Mac, " + prefix + question + (name == "delivery" ? " and send me both" : ""))
             return
         }
         if name == "timers" || name == "missing" {
@@ -444,21 +445,22 @@ class AssistantViewModel: ObservableObject {
         #if DEBUG
         if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" { return }
         #endif
-        if let command = TimerCommand(messageToSend) {
+        let request = AnswerMode.parse(messageToSend)
+        if let command = TimerCommand(request.question) {
             let generation = turnGeneration
             let reply = await timers.apply(command)
             if generation == turnGeneration { await processResponse(reply, local: true) }
             return
         }
-        await sendToClaude(messageToSend)
+        await sendToClaude(request.question, mode: request.mode)
     }
 
     /// Send message to Claude (with optional search_web tool) and speak the reply.
-    private func sendToClaude(_ utterance: String) async {
+    private func sendToClaude(_ utterance: String, mode: AnswerMode) async {
         let delivery = PhoneRequest(utterance)
         let generation = turnGeneration
         if let delivery, delivery.question == nil {
-            guard let comparison = conversation.research else {
+            guard let comparison = conversation.phoneResult else {
                 await processResponse("I need a result with a verified link first.")
                 return
             }
@@ -475,6 +477,10 @@ class AssistantViewModel: ObservableObject {
             return
         }
         let message = delivery?.question ?? utterance
+        if mode != .standard && message == AnswerMode.followUp && conversation.messages.isEmpty {
+            await processResponse("What question should I reconsider?", local: true)
+            return
+        }
         guard let client = claudeClient else {
             error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
             await finishTurn(resumeListening: true)
@@ -483,6 +489,9 @@ class AssistantViewModel: ObservableObject {
 
         response = ""
 
+        if delivery != nil || message.range(of: #"(?i)^(?:please )?(?:compare|find|research|look up|search)\b"#, options: .regularExpression) != nil {
+            conversation.invalidateSelection()
+        }
         let tools: [ClaudeTool] = webSearch != nil ? [.searchWeb, .compareProducts, .listPlaces] : []
         let search = webSearch
 
@@ -490,6 +499,7 @@ class AssistantViewModel: ObservableObject {
             let (stream, producer) = await client.sendMessage(
                 message,
                 conversation: conversation,
+                mode: mode,
                 systemPrompt: systemPrompt,
                 tools: tools,
                 executeTool: { name, inputJSON in
@@ -521,6 +531,7 @@ class AssistantViewModel: ObservableObject {
                 guard generation == turnGeneration else { return }
                 switch event {
                 case .toolCall:
+                    conversation.invalidateSelection()
                     state = .searching
                     expressionManager?.requestExpression(.questioning)
                 case .textDelta(let text):
@@ -531,6 +542,8 @@ class AssistantViewModel: ObservableObject {
                     if let delivery {
                         if let result, let note = PhoneNote(research: result, selection: delivery.selection) {
                             answer += " " + (await phone.send(note))
+                        } else if result != nil {
+                            answer += " Which one should I send?"
                         } else { answer += " I couldn't verify the requested links, so I didn't send anything." }
                     }
                     guard generation == turnGeneration else { return }
@@ -543,6 +556,7 @@ class AssistantViewModel: ObservableObject {
             if scenario == "late", error is CancellationError { uiTestProgress = "cancelled" }
             #endif
             guard generation == turnGeneration else { return }
+            conversation.invalidateSelection()
             self.error = error.localizedDescription
             await finishTurn(resumeListening: true)
         }
@@ -563,7 +577,7 @@ class AssistantViewModel: ObservableObject {
 
         expressionManager?.requestExpression(.smiley)
         #if DEBUG
-        if case .products(let result) = result, scenario == "products" { uiTestProgress = result.phoneSummary }
+        if case .products(let result) = result, scenario != "delivery" { uiTestProgress = result.phoneSummary }
         #endif
         if let question { conversation.record(question, reply: cleanText, result: result) }
         state = .speaking

@@ -2,8 +2,8 @@ import Foundation
 
 /// App configuration loaded from Secrets.plist (generated from ios/.env).
 enum AppConfig {
-    /// Claude Haiku 4.5 alias — see https://docs.anthropic.com/en/docs/about-claude/models
-    static let claudeModel = "claude-haiku-4-5"
+    nonisolated static let sonnetModel = "claude-sonnet-4-6"
+    nonisolated static let claudeModel = "claude-haiku-4-5"
 
     static var anthropicAPIKey: String {
         secret("ANTHROPIC_API_KEY")
@@ -35,5 +35,23 @@ enum AppConfig {
             return ""
         }
         return value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+nonisolated enum AnswerMode: Sendable {
+    case standard, deeper, assisted
+
+    static let followUp = "Reconsider my last question using the evidence and constraints."
+
+    static func parse(_ utterance: String) -> (mode: AnswerMode, question: String) {
+        for (phrase, mode) in [("think harder", AnswerMode.deeper), ("get a second opinion", .deeper),
+                               ("consult an advisor", .assisted)] {
+            let pattern = "^(?:please )?" + phrase + #"(?:\s+(?:on|about|and))?(?:[,.?!: ]+|$)"#
+            if let range = utterance.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
+                let question = String(utterance[range.upperBound...])
+                return (mode, question.isEmpty ? followUp : question)
+            }
+        }
+        return (.standard, utterance)
     }
 }
