@@ -42,3 +42,49 @@ let distances = #"{"branches":[{"name":"One","address":"A 1 Helsinki","page":1,"
 let nearby = try Places(json: distances, pages: shops)
 precondition(PhoneNote(research: .places(nearby), selection: "directions to the closest one")?.title == "Directions to Two")
 precondition(PhoneNote(research: .places(nearby), selection: "directions") == nil)
+
+final class FakeAlerts: TimerAlerts {
+    var pending: [String: Date] = [:]
+    var allowed = true
+    func replace(name: String, deadline: Date) async -> Bool {
+        pending[name] = allowed ? deadline : nil
+        return allowed
+    }
+    func remove(name: String) { pending[name] = nil }
+}
+
+func checkTimers() async {
+    let suite = "test." + UUID().uuidString
+    let storage = UserDefaults(suiteName: suite)!
+    defer { storage.removePersistentDomain(forName: suite) }
+    let alerts = FakeAlerts()
+    var timers = NamedTimers(defaults: storage, alerts: alerts)
+    let start = Date(timeIntervalSince1970: 10000)
+    func say(_ text: String, _ elapsed: Double = 0) async -> String {
+        await timers.apply(TimerCommand(text)!, now: start.addingTimeInterval(elapsed))
+    }
+    let pasta = await say("Set a pasta timer for nine minutes.")
+    precondition(pasta == "Pasta has 9 minutes left.")
+    _ = await say("Set a tea timer for 10 minutes")
+    let duplicate = await say("Start a Pasta timer for one minute")
+    precondition(duplicate.contains("another name"))
+    _ = await say("Add two minutes to pasta.", 5)
+    precondition(alerts.pending.count == 2 && alerts.pending["pasta"] == start.addingTimeInterval(660))
+    timers = NamedTimers(defaults: storage, alerts: alerts)
+    let list = await say("List my timers", 60)
+    precondition(list == "Pasta has 10 minutes left. Tea has 9 minutes left.")
+    _ = await say("Cancel the pasta timer.", 61)
+    precondition(alerts.pending.count == 1 && alerts.pending["tea"] != nil)
+    let remaining = await say("How long is left on tea?", 599)
+    precondition(remaining == "Tea has 1 second left.")
+    let expired = await say("List timers", 600)
+    precondition(expired == "No active timers.")
+    alerts.allowed = false
+    let denial = await say("Set a toast timer for one minute and twenty-five seconds", 700)
+    precondition(denial.contains("1 minute 25 seconds") && denial.contains("No alert"))
+    precondition(TimerCommand("set a test timer for -2 minutes") == .help)
+}
+await checkTimers()
+precondition(TimerCommand("Set a 2-minute tea timer") == .start("tea", 120))
+precondition(TimerCommand("Compare two kitchen timers") == nil)
+precondition(TimerCommand("What is the best kitchen timer?") == nil)

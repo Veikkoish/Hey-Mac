@@ -98,15 +98,16 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     }
 
     /// Speak the given text. Calls onComplete when playback finishes or is stopped.
-    func speak(_ text: String, onComplete: (() -> Void)? = nil) {
+    func speak(_ text: String, local: Bool = false, onComplete: (() -> Void)? = nil) {
         stop()
         self.onComplete = onComplete
         speakGeneration += 1
         let generation = speakGeneration
 
+        lastError = nil
         configureAudioSession()
 
-        if usesCloudTTS || playbackFixture != nil {
+        if !local && (usesCloudTTS || playbackFixture != nil) {
             isSpeaking = true
             speakTask = Task { [weak self] in
                 await self?.speakWithOpenAI(text, generation: generation)

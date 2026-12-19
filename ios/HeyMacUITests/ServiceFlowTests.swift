@@ -39,6 +39,12 @@ final class ServiceFlowTests: XCTestCase {
         XCTAssertEqual(item("response").label, "Tool House, Testikatu 2, Helsinki. Opening hours unverified. Pushover accepted the request.")
     }
 
+    func testTimerWithoutCloudOrAlertPermission() {
+        launch("timers")
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, "Pasta has 9 minutes left. No alert scheduled. Check notification settings.")
+    }
+
     func testComparisonKeepsSpokenOrderAndExpires() {
         launch("products")
         expectValue("face", "Speaking...")

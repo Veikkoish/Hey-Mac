@@ -21,6 +21,7 @@ class AssistantViewModel: ObservableObject {
     let speechRecognizer = SpeechRecognizer()
     let speechSynthesizer = SpeechSynthesizer()
     private var conversation = Conversation()
+    private let timers: NamedTimers
     private let phone = PhoneDelivery()
     private var claudeClient: ClaudeAPIClient?
     private var webSearch: WebSearchService?
@@ -167,6 +168,10 @@ class AssistantViewModel: ObservableObject {
             await handleCompletedUtterance("Hey Mac, " + question + (name == "delivery" ? " and send me both" : ""))
             return
         }
+        if name == "timers" || name == "missing" {
+            await handleCompletedUtterance(name == "timers" ? "Hey Mac, set a pasta timer for nine minutes" : "Hey Mac, tell me a joke")
+            return
+        }
         if name == "meter" || name == "fallback" {
             for _ in 0..<4 { await advanceUITest() }
             speechSynthesizer.speak("Sunny in Helsinki. The afternoon will stay clear and warm.")
@@ -188,8 +193,12 @@ class AssistantViewModel: ObservableObject {
 
     init() {
         #if DEBUG
-        if scenario != nil { return }
+        if ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] != nil {
+            timers = NamedTimers(defaults: nil, alerts: SilentTimerAlerts())
+            return
+        }
         #endif
+        timers = NamedTimers(defaults: .standard, alerts: TimerNotifications())
         setupBindings()
         loadAPIKey()
     }
@@ -235,7 +244,6 @@ class AssistantViewModel: ObservableObject {
         guard !key.isEmpty else {
             claudeClient = nil
             webSearch = nil
-            error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
             return
         }
         claudeClient = ClaudeAPIClient(apiKey: key, model: AppConfig.claudeModel)
@@ -247,23 +255,10 @@ class AssistantViewModel: ObservableObject {
         error = nil
     }
 
-    /// Check if API key is configured (from ios/.env → Secrets.plist)
-    var hasAPIKey: Bool {
-        #if DEBUG
-        if let scenario { return scenario != "missing" }
-        #endif
-        return AppConfig.hasAPIKey
-    }
-
     var isAwaitingCommand: Bool { isSessionActive && state == .listening }
 
     /// Start always-on listening (call on appear).
     func startContinuousListening() async {
-        guard hasAPIKey else {
-            error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
-            return
-        }
-
         #if DEBUG
         if let scenario {
             await startScenario(scenario)
@@ -293,7 +288,7 @@ class AssistantViewModel: ObservableObject {
     }
 
     func handleTap(onFace: Bool) async {
-        guard !isMuted, !isProcessingUtterance, hasAPIKey else { return }
+        guard !isMuted, !isProcessingUtterance else { return }
         guard onFace || isAwaitingCommand else { return }
         let now = ContinuousClock.now
         if let lastTap, now - lastTap < .milliseconds(300) { return }
@@ -447,8 +442,14 @@ class AssistantViewModel: ObservableObject {
         expressionManager?.requestExpression(.questioning)
 
         #if DEBUG
-        if scenario != nil && serviceFixture == nil { return }
+        if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" { return }
         #endif
+        if let command = TimerCommand(messageToSend) {
+            let generation = turnGeneration
+            let reply = await timers.apply(command)
+            if generation == turnGeneration { await processResponse(reply, local: true) }
+            return
+        }
         await sendToClaude(messageToSend)
     }
 
@@ -548,7 +549,7 @@ class AssistantViewModel: ObservableObject {
     }
 
     /// The conversation state controls the face, even for replies with legacy tags.
-    private func processResponse(_ text: String, question: String? = nil, result: Research? = nil) async {
+    private func processResponse(_ text: String, question: String? = nil, result: Research? = nil, local: Bool = false) async {
         let cleanText = text.replacingOccurrences(
             of: #"\[expression:(smiley|questioning|neutral)\]"#, with: "", options: .regularExpression
         ).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -568,13 +569,13 @@ class AssistantViewModel: ObservableObject {
         state = .speaking
         let cloud: Bool
         #if DEBUG
-        cloud = scenario.map { $0 == "cloud" } ?? speechSynthesizer.usesCloudTTS
+        cloud = scenario.map { $0 == "cloud" } ?? (!local && speechSynthesizer.usesCloudTTS)
         if scenario != nil {
             bargeInEnabledAt = cloud ? nil : .distantPast
             return
         }
         #else
-        cloud = speechSynthesizer.usesCloudTTS
+        cloud = !local && speechSynthesizer.usesCloudTTS
         #endif
         let generation = turnGeneration
         // Cloud TTS (AVAudioPlayer) fights the recognition audio engine — pause mic
@@ -596,7 +597,7 @@ class AssistantViewModel: ObservableObject {
 
         guard generation == turnGeneration else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            speechSynthesizer.speak(cleanText) {
+            speechSynthesizer.speak(cleanText, local: local) {
                 continuation.resume()
             }
         }

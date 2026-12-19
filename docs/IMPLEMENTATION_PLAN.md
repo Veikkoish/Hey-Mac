@@ -396,3 +396,26 @@ Xs simulator Debug and Release passed, 30 tests passed. Rebuilt and
 repeated the branch flow after adding comparable distances. Inspected
 the screenshot for branch, unverified hours and mock acceptance. Offline
 model checks covered encoding, IDs, origin, distance and missing evidence.
+
+### Phase 5 review
+
+Commands run before provider dispatch and use local speech. Moved the
+missing-key message to cloud requests so wake and tap work without keys.
+Timer state is separate from session memory. UserDefaults stores only
+names and deadlines for this feature. Expired entries are pruned on the
+next timer operation. iOS owns the one-shot alerts across relaunch.
+Same-name extension replaces the pending request. Scheduling failure
+removes stale alerts and warns the user. Foreground presentation uses
+the system banner and sound. No polling, background task or new face UI.
+
+Review caught stale spoken time after a lengthy permission dialog and
+timer keyword matching product research. Recompute the reply after
+scheduling and narrow command matching. Deterministic checks with a
+temporary defaults domain, fixed dates and fake alerts cover overlap,
+duplicate, extension, reload, cancellation, expiry, invalid durations,
+denied alerts and unrelated requests. Real alert sound, permission
+transitions, recognition and Focus behavior still require hardware.
+
+Xs 18.6 simulator Debug and Release passed, 31 tests passed. Rebuilt and
+repeated the timer flow after review fixes. Inspected timer screenshot
+with denied permission. Alert tests used only mocks.

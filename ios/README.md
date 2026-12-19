@@ -261,3 +261,16 @@ from one page. Reported hours may change. Without comparable source
 distances, use the name or ordinal. Google Maps chooses the origin on
 the receiving phone. No Google API key or location access required.
 Use ./check-models.sh for local URL, evidence and selection checks.
+
+### Local timers
+
+Try “Set a pasta timer for nine minutes”, “Start a two-minute tea timer”,
+“List my timers”, “How long is left on pasta?”, “Add two minutes to pasta”
+and “Cancel the tea timer”. Repeat the full command with a different name
+if a timer already exists. Up to 20 names and seven days per duration.
+Allow notifications when prompted. If denied, deadlines still work for
+queries, but there is no alert. Extend or recreate after enabling alerts.
+Mute and chat cancellation leave timers alone. No Claude key is needed.
+Names and deadlines persist locally. Timer commands bypass chat history,
+web searches and cloud TTS. Offline voice input requires on-device speech
+recognition support for the configured language.

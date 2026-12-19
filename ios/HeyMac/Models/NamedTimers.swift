@@ -1,0 +1,155 @@
+import Foundation
+
+enum TimerCommand: Equatable {
+    case start(String, Int), extend(String, Int), remaining(String), cancel(String), list, help
+
+    init?(_ text: String) {
+        let words = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+            .replacingOccurrences(of: #"^(please |can you |could you )"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        func match(_ pattern: String) -> [String]? {
+            guard let regex = try? NSRegularExpression(pattern: "^" + pattern + "$"),
+                  let m = regex.firstMatch(in: words, range: NSRange(words.startIndex..., in: words)) else { return nil }
+            return (1..<m.numberOfRanges).map { i in
+                Range(m.range(at: i), in: words).map { String(words[$0]) } ?? ""
+            }
+        }
+        func name(_ raw: String) -> String {
+            raw.replacingOccurrences(of: #"^(the |my )| timer$"#, with: "", options: .regularExpression)
+        }
+        guard words.range(of: #"^(?:set|start|stop|cancel|delete|list|what|show|how|check|add|extend|timers?)\b"#, options: .regularExpression) != nil else { return nil }
+        if match(#"(?:list|show|what are|how long is left on) (?:my |the |all |active )*timers"#) != nil || words == "timers" {
+            self = .list
+        } else if let parts = match(#"(?:start|set) (?:a |the |my )?(.+?[- ](?:hours?|minutes?|seconds?)) (.+) timer"#),
+                  !parts[0].hasPrefix("-"), let seconds = Self.duration(parts[0].replacingOccurrences(of: "-", with: " ")) {
+            self = .start(parts[1], seconds)
+        } else if let parts = match(#"(?:start|set) (?:a |the |my )?(.+) timer for (.+)"#),
+                  let seconds = Self.duration(parts[1]) {
+            self = .start(parts[0], seconds)
+        } else if let parts = match(#"(?:start|set) (?:a |the )?timer for (.+) (?:named|called) (.+)"#),
+                  let seconds = Self.duration(parts[0]) {
+            self = .start(parts[1], seconds)
+        } else if let parts = match(#"add (.+) to (.+)"#), let seconds = Self.duration(parts[0]) {
+            self = .extend(name(parts[1]), seconds)
+        } else if let parts = match(#"extend (.+) by (.+)"#), let seconds = Self.duration(parts[1]) {
+            self = .extend(name(parts[0]), seconds)
+        } else if let parts = match(#"(?:how (?:long|much time) (?:is )?(?:left|remaining) (?:on|for)|check) (.+)"#),
+                  words.contains("timer") || !words.hasPrefix("check ") {
+            self = .remaining(name(parts[0]))
+        } else if let parts = match(#"(?:cancel|stop|delete) (.+) timer"#) {
+            self = .cancel(name(parts[0]))
+        } else if words.range(of: #"^(?:start|set|stop|cancel|delete|list|check|add|extend|timers?)\b.*\btimers?\b"#, options: .regularExpression) != nil {
+            self = .help
+        } else { return nil }
+    }
+
+    private static func duration(_ phrase: String) -> Int? {
+        let numbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ")
+        let tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ")
+        var words = phrase.replacingOccurrences(of: #"(?<=\p{L})-(?=\p{L})"#, with: " ", options: .regularExpression)
+            .split(separator: " ")[...]
+        var total = 0
+        while let number = words.popFirst() {
+            var value: Int
+            if let n = Int(number) { value = n }
+            else if number == "a" || number == "an" { value = 1 }
+            else if let n = numbers.firstIndex(of: number) { value = n }
+            else if let n = tens.firstIndex(of: number) {
+                value = (n + 2) * 10
+                if let next = words.first, let extra = numbers.firstIndex(of: next), extra < 10 {
+                    value += extra
+                    words.removeFirst()
+                }
+            } else { return nil }
+            guard (1...604800).contains(value), let unit = words.popFirst() else { return nil }
+            switch unit {
+            case "hour", "hours": total += value * 3600
+            case "minute", "minutes": total += value * 60
+            case "second", "seconds": total += value
+            default: return nil
+            }
+            guard total <= 604800 else { return nil }
+            if words.first == "and" {
+                words.removeFirst()
+                guard !words.isEmpty else { return nil }
+            }
+        }
+        return total > 0 ? total : nil
+    }
+}
+
+protocol TimerAlerts {
+    func replace(name: String, deadline: Date) async -> Bool
+    func remove(name: String)
+}
+
+final class NamedTimers {
+    private let key = "localTimers.v1"
+    private let defaults: UserDefaults?
+    private let alerts: any TimerAlerts
+    private var deadlines: [String: Date]
+    private var updating = false
+
+    init(defaults: UserDefaults?, alerts: any TimerAlerts) {
+        self.defaults = defaults
+        self.alerts = alerts
+        deadlines = defaults?.dictionary(forKey: key) as? [String: Date] ?? [:]
+    }
+
+    func apply(_ command: TimerCommand, now fixedTime: Date? = nil) async -> String {
+        var now = fixedTime ?? Date()
+        guard !updating else { return "Please wait for the previous timer change." }
+        updating = true
+        defer { updating = false }
+        let active = deadlines.filter { $0.value > now }
+        if active.count != deadlines.count {
+            deadlines = active
+            defaults?.set(deadlines, forKey: key)
+        }
+        func remaining(_ name: String) -> String {
+            guard let end = deadlines[name] else { return "No timer named \(name)." }
+            return "\(name.capitalized) has \(Self.format(Int(ceil(end.timeIntervalSince(now))))) left."
+        }
+
+        let name: String
+        let end: Date
+        switch command {
+        case .list:
+            return active.isEmpty ? "No active timers." : active.keys.sorted().map(remaining).joined(separator: " ")
+        case .remaining(let target): return remaining(target)
+        case .cancel(let target):
+            guard deadlines.removeValue(forKey: target) != nil else { return "No timer named \(target)." }
+            alerts.remove(name: target)
+            defaults?.set(deadlines, forKey: key)
+            return "\(target.capitalized) timer canceled."
+        case .help: return "Try saying, set a pasta timer for nine minutes."
+        case .start(let target, let seconds):
+            guard target.count <= 40 else { return "Choose a shorter timer name." }
+            guard active[target] == nil else { return "A \(target) timer is running. Choose another name or add time." }
+            guard active.count < 20 else { return "There are already twenty timers running." }
+            name = target
+            end = now.addingTimeInterval(Double(seconds))
+        case .extend(let target, let seconds):
+            guard let previous = active[target] else { return "No timer named \(target)." }
+            name = target
+            end = previous.addingTimeInterval(Double(seconds))
+        }
+        deadlines[name] = end
+        defaults?.set(deadlines, forKey: key)
+        let scheduled = await alerts.replace(name: name, deadline: end)
+        now = fixedTime ?? Date()
+        guard end > now else {
+            deadlines[name] = nil
+            defaults?.set(deadlines, forKey: key)
+            return "\(name.capitalized) timer finished."
+        }
+        return remaining(name) + (scheduled ? "" : " No alert scheduled. Check notification settings.")
+    }
+
+    private static func format(_ seconds: Int) -> String {
+        [(seconds / 3600, "hour"), (seconds / 60 % 60, "minute"), (seconds % 60, "second")]
+            .filter { $0.0 > 0 }
+            .map { "\($0.0) \($0.1)" + ($0.0 == 1 ? "" : "s") }
+            .joined(separator: " ")
+    }
+}

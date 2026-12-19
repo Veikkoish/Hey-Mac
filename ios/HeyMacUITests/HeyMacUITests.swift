@@ -302,10 +302,8 @@ final class HeyMacUITests: XCTestCase {
 
     func testMissingKey() {
         launch("missing")
-        check("Ready", panel: ["error"])
+        check("Listening...", panel: ["error"])
         XCTAssertTrue(element("error").label.contains("ANTHROPIC_API_KEY"))
-        element("face").tap()
-        check("Ready", panel: ["error"])
     }
 
     func testDeniedPermission() {
