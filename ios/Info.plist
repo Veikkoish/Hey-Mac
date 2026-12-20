@@ -42,6 +42,8 @@
     <true/>
     <key>UIViewControllerBasedStatusBarAppearance</key>
     <false/>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Find the town or neighborhood for a nearby search when no desk area is saved.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Hey Mac needs microphone access to listen to your voice commands.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

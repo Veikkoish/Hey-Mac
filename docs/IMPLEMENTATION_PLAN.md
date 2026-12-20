@@ -138,6 +138,113 @@ Keep Haiku as the everyday default. Add per-request model selection in
   cost before enabling automatic escalation. Keep one concise spoken answer
   and the same linked phone summary in every mode.
 
+### Phase 7 · Make Hey Mac aware of its capabilities
+
+**Implemented and reviewed on the Xs simulator. Mounted checks remain open.**
+
+First observation · 17 December 2026. Asked “What are you able to do?”,
+Hey Mac described its reply style, omitted local timers and broadly denied
+being able to send things or look things up. The screenshot does not establish
+which services were configured.
+
+- Give a short, natural overview of useful tasks with an example the user
+  can try immediately. Answer specific follow-ups like “Can you send links
+  to my phone?” with the supported scope and how to ask.
+- Review the system prompt and local routing together. Base answers on
+  what the app can do, including actions handled outside the model. Account
+  for named timers, research, comparisons, Maps directions, sending selected
+  results to the paired phone and optional second opinions.
+- Distinguish built-in features, missing setup and temporary failures.
+  Keep credentials out of prompts. Explaining an action must never trigger
+  it or imply it succeeded.
+- Verify the original question and follow-ups with search and phone delivery
+  independently enabled and disabled. Mock all sends. Check that the answer
+  stays concise, names a working feature and makes no unsupported promises.
+
+#### Location awareness
+
+Second observation · 17 December 2026. Hey Mac said it had “no GPS”
+and stopped instead of asking where to search.
+
+- Use an explicitly spoken area first. For “near me”, prefer a saved desk
+  area if configured. Otherwise offer a one-time location lookup using
+  iOS Core Location with When In Use permission. Avoid background tracking.
+- Use only the area needed for the search. Keep precise coordinates out
+  of model prompts and distinguish the desk’s location from the receiving
+  phone’s starting point for directions.
+- If permission is denied or the location is unavailable or stale, ask
+  “Which town or neighborhood should I search?” Continue with the spoken
+  answer. Explain any separate search limitation accurately.
+- Test “Find a hardware store near me” with a saved area, approximate
+  location, denied permission and no fix. Verify “Actually, in Kallio”
+  overrides the default without changing the saved area.
+
+#### Web search with a named location
+
+Third observation · 17 December 2026. “Look up restaurants in Helsinki”
+returned “Can't browse the web right now” and a request for cuisine or
+neighborhood, with no results. Helsinki is enough to start a search.
+This case needs neither GPS nor a saved desk area.
+
+- Check whether the installed build loaded the Tavily configuration,
+  offered the search tool, invoked it and received usable results. Distinguish
+  missing configuration, skipped tool use, service failure and empty results.
+  Keep credentials out of diagnostics.
+- With search available, return a short, source-backed shortlist. Offer
+  to narrow it by cuisine or neighborhood afterward. If search is unavailable,
+  explain the specific limitation without implying more preferences will fix it.
+- Replay the exact request with mocked results, missing configuration,
+  a failed request and an empty response. Verify that denying location
+  permission does not block a named-city search.
+
+#### Keep stage directions out of replies
+
+Fourth observation · 17 December 2026. Hey Mac displayed and read aloud
+`*whirrs and tilts screen*` before a ten-minute pasta timer reply.
+
+- Instruct the model to omit stage directions, sound effects and narrated
+  gestures. Filter any that slip through before displaying even partial
+  replies or passing text to either speech engine.
+- Replay the example with the direction split across response chunks.
+  Verify that only the actual answer appears and is spoken, without a
+  leading blank line. Preserve legitimate emphasis and ordinary first lines.
+- Check separately that the local timer actually started before confirming
+  it. The screenshot alone cannot establish whether it was scheduled.
+
+#### Visible timer countdown and speech echo
+
+Fifth observation · 17 December 2026. After the pasta timer confirmation,
+there was no visible countdown to tell whether the timer had started.
+The robotic local voice also triggered a false follow-up when Hey Mac
+heard its own timer reply.
+
+- Reproduce the ten-minute pasta request. Check that the local timer
+  was created, the deadline persisted and the alert was scheduled or its
+  absence disclosed. Confirm success only from the actual timer state.
+- Show the timer name and a live countdown such as `Pasta  09:59` inside
+  the 18-point bezel clearance. Keep it visible when the chat closes and
+  while muted. Derive remaining time from the saved deadline. Check
+  overlapping timers, extension, cancellation, expiry and relaunch.
+- Use the same voice as ordinary replies for all timer confirmations,
+  remaining-time queries and other timer responses. Fall back to local
+  TTS only when offline. Keep timer operations local so voice availability
+  never delays starting, extending or canceling a timer.
+- Verify voice consistency online, local fallback offline and a return
+  to the usual voice after reconnecting. Prevent echo on both voice paths
+  and resume listening promptly for genuine follow-ups.
+- Test with simulated echo and on the mounted Xs at normal and high
+  speaker volume. Stay silent during and after the reply. Expect no new
+  transcript, model request or timer change. Then ask “How long is left
+  on pasta?” and verify the answer agrees with the countdown.
+
+#### Alarm interaction and video review
+
+- Chime on expiry. Offer Cancel and Repeat on screen. Accept dismiss,
+  cancel, OK, thanks and repeat without a wake phrase while ringing.
+  Repeat the full interval and leave other timers intact. Respect mic mute.
+- Produce a labeled MP4 of the actual simulator cases without app launch,
+  setup and teardown. Review the rendered result as well as assertions.
+
 ### Later ideas
 
 Conversions, reminders, a read-only calendar briefing and a single approved
@@ -462,3 +569,44 @@ passed all 34 tests with zero failures on iPhone Xs simulator iOS 18.6,
 including the existing face, bezel, mute and conversation regressions.
 All four phase screenshots were reviewed. ./ios/check-models.sh passed.
 No live Pushover, paid service activation, cloud inference or device test.
+
+### Phase 7 review
+
+The installed test build's exact configuration was unknown. The checkout
+had no Tavily key. Capability questions now use configuration flags and
+the system prompt shares those flags. Common named place queries go to
+Apple Maps local search when web research is unavailable. This route uses
+Apple Maps links. Tavily-backed branch research keeps Google directions
+and requires a real first search tool call. Neither route invents hours.
+Named area takes priority, then the saved desk area. A nearby request
+without either can request a one-time fix. Only locality names enter
+queries. No background tracking.
+
+Timer confirmation and countdown share the stored deadline. Repeating
+uses the full duration including extensions. A foreground chime repeats
+every three seconds with a gap for commands. Voice dismissal works only
+when listening is enabled. Mute leaves buttons usable. The OS handles
+background notifications separately. Pending timers from older installs
+lack original duration metadata, so recreate them to enable repeat.
+Local timer execution remains independent of providers. Online cloud
+speech receives the reply including the timer name. Both speech paths
+pause recognition for timer replies. An online cloud voice error leaves
+the text visible instead of switching to a different voice.
+
+Video review found an orientation issue and a recording gap during still
+frames that showed a relaunch. Rotate the simulator output and convert
+held frames to a constant frame rate before trimming. Review also caught
+a success message shown as an error after repeat, a misleading restaurant
+fixture for a hardware query, technical error messages and a race in the
+three-second timer test. Changed that test to five seconds. The MP4 uses
+a diagram for the synthetic bezel pixel test. Test speech and location
+are scripted, and the video is silent. It cannot verify speaker output,
+microphone echo rejection in the room, location permissions or live listings.
+
+Final Xs iOS 18.6 Debug tests and Release build passed. Unsigned generic
+iOS Release compiled. 42 XCTest cases passed, plus the standalone model
+checks including chime decoding and command variants. Reviewed all 51
+labeled segments of the 3m58.5s silent video, including closer sampling of
+the timer controls. Scanning 5,724 frames against the expected backdrop
+found no visible setup, relaunch or home-screen frames. The first segment
+is the synthetic bezel diagram. No live provider or notification tests.

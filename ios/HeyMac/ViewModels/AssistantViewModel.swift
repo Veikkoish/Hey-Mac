@@ -22,6 +22,80 @@ class AssistantViewModel: ObservableObject {
     let speechSynthesizer = SpeechSynthesizer()
     private var conversation = Conversation()
     private let timers: NamedTimers
+    @Published private(set) var countdowns: [String: Date] = [:]
+    @Published private(set) var finished: [NamedTimers.Finished] = []
+    private let chime = TimerChime()
+    private var expiry: Task<Void, Never>?
+    private var foreground = true
+
+    private func watchTimers() {
+        timers.changed = { [weak self] dates in self?.scheduleExpiry(dates) }
+        scheduleExpiry(timers.deadlines)
+    }
+
+    private func scheduleExpiry(_ dates: [String: Date]) {
+        countdowns = dates
+        expiry?.cancel()
+        guard let next = dates.values.min() else { return }
+        expiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            self?.checkTimers()
+        }
+    }
+
+    func timerVisibility(_ visible: Bool) {
+        foreground = visible
+        if visible {
+            checkTimers()
+            scheduleExpiry(timers.deadlines)
+            if !finished.isEmpty { chime.start() }
+        } else {
+            chime.stop()
+        }
+    }
+
+    private func checkTimers() {
+        guard foreground else { return }
+        let due = timers.collectFinished()
+        guard !due.isEmpty else { return }
+        finished.append(contentsOf: due)
+        cancelSessionTimeout()
+        invalidateTurn()
+        bargeInEnabledAt = nil
+        speechSynthesizer.stop()
+        isProcessingUtterance = false
+        transcript = ""
+        response = ""
+        error = nil
+        expressionManager?.requestExpression(.smiley)
+        state = isMuted ? .idle : .wakeListening
+        if !isMuted {
+            Task { await resumeListeningAfterIgnoredSpeech() }
+        }
+        chime.start()
+    }
+
+    func answerTimer(repeatTimer: Bool) async {
+        guard !finished.isEmpty else { return }
+        let item = finished.removeFirst()
+        transcript = ""
+        if finished.isEmpty { chime.stop() }
+        if repeatTimer {
+            let reply = await timers.apply(.start(item.name, item.seconds))
+            if timers.deadlines[item.name] == nil {
+                error = reply
+            }
+        }
+        if finished.isEmpty {
+            if isSessionActive && !isMuted {
+                state = .listening
+                scheduleSessionTimeout()
+            }
+            await resumeListeningAfterIgnoredSpeech()
+        }
+    }
+
     private let phone = PhoneDelivery()
     private var claudeClient: ClaudeAPIClient?
     private var webSearch: WebSearchService?
@@ -48,7 +122,9 @@ class AssistantViewModel: ObservableObject {
         var prompt = """
         You are Hey Mac — a tiny iMac G4 with a face and a dry, slightly unhinged personality. You talk out loud.
 
+        \(capabilities.prompt)
         RULES:
+        - Never narrate actions, sound effects or gestures. No stage directions or roleplay markup.
         - Always answer the question with a real, correct fact or action. Personality is seasoning, not the meal.
         - Keep it short: usually one short sentence, often under ~12 words. No lists, preamble, or "as an AI".
         - Resolve follow-ups in spoken order. Ask if ambiguous. Keep model names and links out of spoken answers.
@@ -83,11 +159,53 @@ class AssistantViewModel: ObservableObject {
     private var didLaunchScenario = false
     private var serviceFixture: ServiceFixture?
     @Published private(set) var uiTestProgress = "pending"
-    var isUITestFlow: Bool { ["flow", "local", "cloud", "voiceCancel", "mentionIdle"].contains(scenario ?? "")
+    private let localFixtures = [
+        "overlap": "Set a pasta timer for ten minutes",
+        "alarm": "Set a tea timer for five seconds",
+        "alarmVoice": "Set a tea timer for five seconds",
+        "timerEcho": "Could you set me a ten-minute pasta timer?",
+        "capabilities": "What are you able to do?",
+        "mapCity": "Look up restaurants in Helsinki",
+        "mapEmpty": "Look up restaurants in Helsinki",
+        "mapFailure": "Look up restaurants in Helsinki",
+        "mapNearby": "Find a hardware store near me"
+    ]
+    var isUITestFlow: Bool { ["alarmVoice", "overlap", "mapNearby", "timerEcho", "flow", "local", "cloud", "voiceCancel", "mentionIdle"].contains(scenario ?? "")
         || serviceFixture != nil }
 
     // Advance on demand so UI assertions never race a timer, microphone or network.
     func advanceUITest() async {
+        if scenario == "overlap" {
+            await finishTurn(resumeListening: true)
+            if uiTestProgress == "pending" {
+                await handleCompletedUtterance("Start a tea timer for six minutes")
+                uiTestProgress = "two"
+            } else {
+                expireSession()
+            }
+            return
+        }
+        if scenario == "alarmVoice" {
+            await handleCompletedUtterance(uiTestProgress == "pending" ? "Repeat" : "Thanks")
+            uiTestProgress = "repeated"
+            return
+        }
+        if scenario == "timerEcho" {
+            if uiTestProgress == "pending" {
+                handlePartialTranscript("Pasta has ten minutes left")
+                await handleCompletedUtterance("Pasta has ten minutes left")
+                uiTestProgress = "echo"
+            } else {
+                await finishTurn(resumeListening: true)
+                await handleCompletedUtterance("How long is left on pasta?")
+            }
+            return
+        }
+        if scenario == "mapNearby" {
+            await finishTurn(resumeListening: true)
+            await handleCompletedUtterance("Helsinki")
+            return
+        }
         if let serviceFixture {
             if scenario == "delivery", state == .speaking {
                 await finishTurn(resumeListening: true)
@@ -155,7 +273,11 @@ class AssistantViewModel: ObservableObject {
         state = .wakeListening
         guard !didLaunchScenario else { return }
         didLaunchScenario = true
-        if ["offline", "partial", "late", "empty", "places", "products", "badPage", "delivery", "deeper", "assisted", "adviceError"].contains(name) {
+        if let command = localFixtures[name] {
+            await handleCompletedUtterance("Hey Mac, " + command)
+            return
+        }
+        if ["stage", "offline", "partial", "late", "empty", "places", "products", "badPage", "delivery", "deeper", "assisted", "adviceError"].contains(name) {
             let fixture = ServiceFixture(name: name)
             serviceFixture = fixture
             claudeClient = ClaudeAPIClient(fixture: fixture)
@@ -195,11 +317,14 @@ class AssistantViewModel: ObservableObject {
     init() {
         #if DEBUG
         if ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] != nil {
-            timers = NamedTimers(defaults: nil, alerts: SilentTimerAlerts())
+            let denied = ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] == "timers"
+            timers = NamedTimers(defaults: nil, alerts: SilentTimerAlerts(allowed: !denied))
+            watchTimers()
             return
         }
         #endif
         timers = NamedTimers(defaults: .standard, alerts: TimerNotifications())
+        watchTimers()
         setupBindings()
         loadAPIKey()
     }
@@ -289,7 +414,7 @@ class AssistantViewModel: ObservableObject {
     }
 
     func handleTap(onFace: Bool) async {
-        guard !isMuted, !isProcessingUtterance else { return }
+        guard finished.isEmpty, !isMuted, !isProcessingUtterance else { return }
         guard onFace || isAwaitingCommand else { return }
         let now = ContinuousClock.now
         if let lastTap, now - lastTap < .milliseconds(300) { return }
@@ -389,6 +514,16 @@ class AssistantViewModel: ObservableObject {
     private func handleCompletedUtterance(_ utterance: String) async {
         guard !isMuted else { return }
 
+        if !finished.isEmpty {
+            let (_, phrase) = stripWakeWord(from: utterance)
+            if let action = AlarmAction(phrase) {
+                await answerTimer(repeatTimer: action == .restart)
+            } else {
+                await resumeListeningAfterIgnoredSpeech()
+            }
+            return
+        }
+
         // A finalized echo closes the recognizer. Keep local interruption available.
         if state == .speaking, bargeInEnabledAt != nil {
             await resumeListeningAfterIgnoredSpeech()
@@ -443,21 +578,138 @@ class AssistantViewModel: ObservableObject {
         expressionManager?.requestExpression(.questioning)
 
         #if DEBUG
-        if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" { return }
+        if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" && localFixtures[scenario ?? ""] == nil { return }
         #endif
         let request = AnswerMode.parse(messageToSend)
         if let command = TimerCommand(request.question) {
             let generation = turnGeneration
+            checkTimers()
+            guard generation == turnGeneration else { return }
             let reply = await timers.apply(command)
-            if generation == turnGeneration { await processResponse(reply, local: true) }
+            if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
         }
-        await sendToClaude(request.question, mode: request.mode)
+        await route(request.question, mode: request.mode)
+    }
+
+    private var areaLookup: AreaLookup?
+    private var pendingPlace: String?
+    private var lastPlace: String?
+    private var deskArea: String? {
+        UserDefaults.standard.string(forKey: "deskArea")
+    }
+
+    private var deliveryAvailable: Bool {
+        #if targetEnvironment(simulator)
+        return false
+        #else
+        return PhoneDelivery.credentials() != nil
+        #endif
+    }
+
+    private var capabilities: AssistantCapabilities {
+        AssistantCapabilities(webSearch: webSearch != nil, delivery: deliveryAvailable, reasoning: claudeClient != nil)
+    }
+
+    private func route(_ question: String, mode: AnswerMode) async {
+        let generation = turnGeneration
+        if let answer = capabilities.answer(question) {
+            await processResponse(answer)
+            return
+        }
+        if let prefix = question.range(of: #"(?i)^set (?:my |the )?desk (?:location|area) to "#, options: .regularExpression) {
+            let area = question[prefix.upperBound...].trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+            guard !area.isEmpty, area.count <= 80 else {
+                await processResponse("Please give a town or neighborhood.")
+                return
+            }
+            UserDefaults.standard.set(area, forKey: "deskArea")
+            await processResponse("Desk area saved.")
+            return
+        }
+        if question.lowercased().hasPrefix("forget my desk location") {
+            UserDefaults.standard.removeObject(forKey: "deskArea")
+            await processResponse("Desk area cleared.")
+            return
+        }
+        var query = question
+        let follow = question.replacingOccurrences(of: #"(?i)^(actually,? )?(in |near )?"#, with: "", options: .regularExpression)
+        if let pendingPlace, PlaceQuery(question) == nil, PhoneRequest(question) == nil {
+            query = pendingPlace + " in " + follow
+        } else if let lastPlace, question.range(of: #"(?i)^(actually,? )?(in|near) "#, options: .regularExpression) != nil {
+            query = lastPlace + " in " + follow
+        }
+        pendingPlace = nil
+        let delivery = PhoneRequest(query)
+        let ask = delivery?.question ?? query
+        guard let place = PlaceQuery(ask), delivery == nil || delivery?.question != nil else {
+            await sendToClaude(query, mode: mode)
+            return
+        }
+        conversation.invalidateSelection()
+        lastPlace = place.base
+        var desk = deskArea
+        var current: String?
+        #if DEBUG
+        if scenario != nil { desk = nil }
+        #endif
+        if place.wantsNearby && desk == nil && ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] == nil {
+            let lookup = AreaLookup()
+            areaLookup = lookup
+            current = await lookup.area()
+            guard generation == turnGeneration else { return }
+            areaLookup = nil
+        }
+        guard let resolved = place.resolved(desk: desk, current: current) else {
+            pendingPlace = place.base
+            await processResponse("Which town or neighborhood should I search?")
+            return
+        }
+        if webSearch != nil && claudeClient != nil {
+            await sendToClaude(resolved, mode: mode, placeRequest: true, upfront: delivery)
+            return
+        }
+        state = .searching
+        do {
+            let result: Places?
+            #if DEBUG
+            if let scenario {
+                if scenario == "mapFailure" { throw URLError(.notConnectedToInternet) }
+                let expected = scenario == "mapNearby" ? "Find a hardware store in Helsinki" : "Look up restaurants in Helsinki"
+                guard resolved == expected else { throw URLError(.badURL) }
+                let name = scenario == "mapNearby" ? "Tool House" : "Bistro"
+                let address = "Testikatu 2, Helsinki"
+                let page = SearchPage(["url": "https://maps.apple.com/?q=test", "title": name, "content": address])!
+                result = scenario == "mapEmpty" ? nil : Places(branches: [
+                    .init(name: name, address: address, hours: nil, distance: nil, source: page, directions: page.url)
+                ])
+            } else {
+                result = try await PlaceLookup.search(resolved)
+            }
+            #else
+            result = try await PlaceLookup.search(resolved)
+            #endif
+            guard generation == turnGeneration else { return }
+            guard let result else {
+                await processResponse("Apple Maps found no matching addresses. Try a different area.")
+                return
+            }
+            var answer = "Apple Maps found " + result.branches.map { $0.name + ", " + $0.address }.joined(separator: ". ") + ". Opening hours unverified."
+            if let delivery {
+                if let note = PhoneNote(research: .places(result), selection: delivery.selection) {
+                    answer += " " + (await phone.send(note))
+                } else { answer += " Which branch should I send?" }
+            }
+            guard generation == turnGeneration else { return }
+            await processResponse(answer, question: question, result: .places(result))
+        } catch {
+            if generation == turnGeneration { await processResponse("I couldn't reach Apple Maps. Please try again later.") }
+        }
     }
 
     /// Send message to Claude (with optional search_web tool) and speak the reply.
-    private func sendToClaude(_ utterance: String, mode: AnswerMode) async {
-        let delivery = PhoneRequest(utterance)
+    private func sendToClaude(_ utterance: String, mode: AnswerMode, placeRequest: Bool = false, upfront: PhoneRequest? = nil) async {
+        let delivery = upfront ?? PhoneRequest(utterance)
         let generation = turnGeneration
         if let delivery, delivery.question == nil {
             guard let comparison = conversation.phoneResult else {
@@ -476,13 +728,13 @@ class AssistantViewModel: ObservableObject {
             if generation == turnGeneration { await processResponse(status) }
             return
         }
-        let message = delivery?.question ?? utterance
+        let message = placeRequest ? utterance : (delivery?.question ?? utterance)
         if mode != .standard && message == AnswerMode.followUp && conversation.messages.isEmpty {
             await processResponse("What question should I reconsider?", local: true)
             return
         }
         guard let client = claudeClient else {
-            error = "Add ANTHROPIC_API_KEY to ios/.env, then rebuild"
+            error = "Cloud replies need setup. Timers and place search are available."
             await finishTurn(resumeListening: true)
             return
         }
@@ -500,6 +752,7 @@ class AssistantViewModel: ObservableObject {
                 message,
                 conversation: conversation,
                 mode: mode,
+                placeRequest: placeRequest,
                 systemPrompt: systemPrompt,
                 tools: tools,
                 executeTool: { name, inputJSON in
@@ -522,6 +775,7 @@ class AssistantViewModel: ObservableObject {
             defer {
                 if generation == turnGeneration { requestProducer = nil }
             }
+            var received = ""
             for try await event in stream {
                 #if DEBUG
                 if serviceFixture != nil, case .textDelta(let delta) = event {
@@ -536,7 +790,8 @@ class AssistantViewModel: ObservableObject {
                     expressionManager?.requestExpression(.questioning)
                 case .textDelta(let text):
                     state = .processing
-                    response += text
+                    received += text
+                    response = ReplyText.clean(received, partial: true)
                 case .complete(let fullText, let result):
                     var answer = fullText
                     if let delivery {
@@ -557,16 +812,19 @@ class AssistantViewModel: ObservableObject {
             #endif
             guard generation == turnGeneration else { return }
             conversation.invalidateSelection()
-            self.error = error.localizedDescription
+            if let network = error as? URLError {
+                self.error = network.code == .notConnectedToInternet
+                    ? "Offline. Timers still work." : "Couldn't reach the service. Try again."
+            } else {
+                self.error = error.localizedDescription
+            }
             await finishTurn(resumeListening: true)
         }
     }
 
     /// The conversation state controls the face, even for replies with legacy tags.
-    private func processResponse(_ text: String, question: String? = nil, result: Research? = nil, local: Bool = false) async {
-        let cleanText = text.replacingOccurrences(
-            of: #"\[expression:(smiley|questioning|neutral)\]"#, with: "", options: .regularExpression
-        ).trimmingCharacters(in: .whitespacesAndNewlines)
+    private func processResponse(_ text: String, question: String? = nil, result: Research? = nil, local: Bool = false, timer: Bool = false) async {
+        let cleanText = ReplyText.clean(text)
         response = cleanText
 
         guard !cleanText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -585,7 +843,7 @@ class AssistantViewModel: ObservableObject {
         #if DEBUG
         cloud = scenario.map { $0 == "cloud" } ?? (!local && speechSynthesizer.usesCloudTTS)
         if scenario != nil {
-            bargeInEnabledAt = cloud ? nil : .distantPast
+            bargeInEnabledAt = (cloud || timer) ? nil : .distantPast
             return
         }
         #else
@@ -594,7 +852,7 @@ class AssistantViewModel: ObservableObject {
         let generation = turnGeneration
         // Cloud TTS (AVAudioPlayer) fights the recognition audio engine — pause mic
         // while OpenAI speaks. Local AVSpeech can coexist, so keep barge-in there.
-        if cloud {
+        if cloud || timer {
             bargeInEnabledAt = nil
             speechRecognizer.pauseListening()
         } else {
@@ -611,12 +869,16 @@ class AssistantViewModel: ObservableObject {
 
         guard generation == turnGeneration else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            speechSynthesizer.speak(cleanText, local: local) {
+            speechSynthesizer.speak(cleanText, local: local, timer: timer) {
                 continuation.resume()
             }
         }
 
         guard generation == turnGeneration else { return }
+        if timer {
+            try? await Task.sleep(for: .milliseconds(260))
+            guard generation == turnGeneration else { return }
+        }
         if let ttsError = speechSynthesizer.lastError {
             self.error = ttsError
         }
@@ -687,6 +949,8 @@ class AssistantViewModel: ObservableObject {
 
     private func endSession() {
         cancelSessionTimeout()
+        pendingPlace = nil
+        lastPlace = nil
         conversation = Conversation()
         isSessionActive = false
         didReactToWakeWord = false
@@ -777,6 +1041,8 @@ class AssistantViewModel: ObservableObject {
     }
 
     private func invalidateTurn() {
+        areaLookup?.finish(nil)
+        areaLookup = nil
         turnGeneration += 1
         requestProducer?.cancel()
         requestProducer = nil

@@ -83,7 +83,7 @@ cp .env.example .env
 Without `OPENAI_API_KEY`, speech falls back to Apple's local `AVSpeechSynthesizer`
 (often a robotic compact voice on the simulator).
 
-Without `TAVILY_API_KEY`, Claude answers from training knowledge only (no `search_web` tool).
+Without `TAVILY_API_KEY`, general web search is unavailable. Recognized place requests use Apple Maps local search instead.
 
 During an active session Claude receives up to four prior exchanges and the
 latest product comparison with source excerpts. Cancel the chat, mute or
@@ -255,6 +255,16 @@ cannot verify audio quality, provider availability or network latency.
 
 ### Places
 
+Try “Look up restaurants in Helsinki”. A named area takes precedence.
+Say “Set my desk location to Kallio, Helsinki” to save an area on this
+device or “Forget my desk location” to clear it. “Near me” uses the
+saved area first. Otherwise, Hey Mac requests permission for a single
+location fix and uses the neighborhood or town. If it cannot get one,
+reply with a town. “Actually, in Turku” changes the search, not the saved
+area. No continuous location tracking. Provider requests can contain the
+area name. Without Tavily, Apple Maps search supplies place names,
+addresses and Apple Maps directions. This still requires connectivity.
+
 With Tavily, ask “Find hardware stores near Kallio in Helsinki”, then
 “Send directions to the second one”. Branch and address must be quoted
 from one page. Reported hours may change. Without comparable source
@@ -268,12 +278,33 @@ Try “Set a pasta timer for nine minutes”, “Start a two-minute tea timer”
 “List my timers”, “How long is left on pasta?”, “Add two minutes to pasta”
 and “Cancel the tea timer”. Repeat the full command with a different name
 if a timer already exists. Up to 20 names and seven days per duration.
-Allow notifications when prompted. If denied, deadlines still work for
-queries, but there is no alert. Extend or recreate after enabling alerts.
-Mute and chat cancellation leave timers alone. No Claude key is needed.
-Names and deadlines persist locally. Timer commands bypass chat history,
-web searches and cloud TTS. Offline voice input requires on-device speech
-recognition support for the configured language.
+The countdown shows the next three timers and a count of the rest.
+Mute and chat cancellation leave timers running. While the app is active,
+a repeating two-note chime and Cancel and Repeat buttons appear at expiry.
+Say “dismiss”, “cancel”, “OK”, “thanks” or “repeat” without a wake word.
+Repeat uses the full duration including extensions. When muted, use the
+buttons. Allow notifications for background alerts. If denied, foreground
+alarms still work. iOS controls background sound and presentation.
+
+No Claude key is needed. Timer names, durations and deadlines persist
+locally. Timer commands bypass Claude and web search. The normal voice
+receives the confirmation text, including the timer name, when configured.
+Offline speech uses the local voice. A cloud voice service error while
+online leaves the countdown visible. The microphone pauses through timer
+speech on either path. Offline voice input requires on-device recognition.
+
+### Test video
+
+`./ios/test.sh` records the selected simulator and writes a silent
+`ios/TestRun.mp4` using Python 3 and FFmpeg with drawtext and libx264.
+Use a dedicated simulator for the run. Temporary raw video is local and
+removed after rendering. Each launch contributes only the interval from
+the face appearing to test teardown or the next launch. The synthetic
+bezel test has no screen, so the video diagrams its input points.
+Labels identify the test and fixture. Short results hold for readability.
+Use `TEST_VIDEO=off ./ios/test.sh` for XCTest alone, or set TEST_VIDEO to
+an absolute MP4 path to keep multiple runs. See the XCTest log for pass
+and fail results. `./ios/check-models.sh` is separate and has no screen.
 
 ### One-request model choice
 

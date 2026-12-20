@@ -98,7 +98,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     }
 
     /// Speak the given text. Calls onComplete when playback finishes or is stopped.
-    func speak(_ text: String, local: Bool = false, onComplete: (() -> Void)? = nil) {
+    func speak(_ text: String, local: Bool = false, timer: Bool = false, onComplete: (() -> Void)? = nil) {
         stop()
         self.onComplete = onComplete
         speakGeneration += 1
@@ -110,7 +110,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         if !local && (usesCloudTTS || playbackFixture != nil) {
             isSpeaking = true
             speakTask = Task { [weak self] in
-                await self?.speakWithOpenAI(text, generation: generation)
+                await self?.speakWithOpenAI(text, generation: generation, timer: timer)
             }
         } else {
             speakLocally(text)
@@ -136,7 +136,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
     // MARK: - OpenAI
 
-    private func speakWithOpenAI(_ text: String, generation: Int) async {
+    private func speakWithOpenAI(_ text: String, generation: Int, timer: Bool) async {
         do {
             let data = try await fetchOpenAISpeech(text: text)
             guard !Task.isCancelled, generation == speakGeneration else { return }
@@ -158,7 +158,15 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             let message = error.localizedDescription
             guard !Task.isCancelled, generation == speakGeneration else { return }
             stopPlaybackOnly()
-            lastError = message
+            let offline = (error as? URLError).map {
+                [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed].contains($0.code)
+            } ?? false
+            if timer && !offline {
+                lastError = "Voice unavailable. Check the timer on screen."
+                finishSpeaking()
+                return
+            }
+            lastError = offline ? nil : message
             voiceDescription = "Local fallback · \(localVoiceDescription)"
             speakLocally(text)
         }

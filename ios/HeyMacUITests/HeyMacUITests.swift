@@ -4,21 +4,36 @@ import UIKit
 @MainActor
 final class HeyMacUITests: XCTestCase {
     private let app = XCUIApplication()
+    private var recording = false
+
+    private func stopClip() {
+        if recording { print("HEYMAC_CLIP end \(Date().timeIntervalSince1970)") }
+        recording = false
+    }
+
+    override func tearDown() {
+        MainActor.assumeIsolated { stopClip() }
+        super.tearDown()
+    }
     private let idle = "Standby"
 
     private func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id]
     }
 
-    private func launch(_ scenario: String, large: Bool = false) {
+    private func launch(_ scenario: String, test: String = #function, large: Bool = false) {
         continueAfterFailure = false
         BezelCheck.prepare(app)
         app.launchEnvironment["HEYMAC_UI_TEST"] = scenario
         if large {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
         }
+        stopClip()
         app.launch()
         XCTAssertTrue(element("face").waitForExistence(timeout: 10))
+        recording = true
+        let method = name.components(separatedBy: " ").last?.filter { $0.isLetter || $0.isNumber } ?? test
+        print("HEYMAC_CLIP begin \(Date().timeIntervalSince1970) \(method) \(scenario)")
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 
@@ -69,6 +84,7 @@ final class HeyMacUITests: XCTestCase {
             return count
         }
         let resting = smilePixels(XCUIScreen.main.screenshot())
+        stopClip()
         app.terminate()
         launch("meter")
         var opened = false
@@ -108,6 +124,7 @@ final class HeyMacUITests: XCTestCase {
             XCTAssertNotEqual(first, try capture())
         }
 
+        stopClip()
         app.terminate()
         launch("still")
         check(idle)
@@ -303,7 +320,7 @@ final class HeyMacUITests: XCTestCase {
     func testMissingKey() {
         launch("missing")
         check("Listening...", panel: ["error"])
-        XCTAssertTrue(element("error").label.contains("ANTHROPIC_API_KEY"))
+        XCTAssertTrue(element("error").label.contains("Cloud replies need setup"))
     }
 
     func testDeniedPermission() {

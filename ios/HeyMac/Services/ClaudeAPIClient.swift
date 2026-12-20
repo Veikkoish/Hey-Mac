@@ -28,6 +28,7 @@ actor ClaudeAPIClient {
         _ message: String,
         conversation: Conversation,
         mode: AnswerMode = .standard,
+        placeRequest: Bool = false,
         systemPrompt: String? = nil,
         tools: [ClaudeTool] = [],
         executeTool: (@Sendable (String, String) async throws -> SearchResults)? = nil
@@ -59,7 +60,7 @@ actor ClaudeAPIClient {
                     let response: [String: Any]
                     do {
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed)
+                            tools: tools, forceSearch: placeRequest && round == 0, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed)
                     } catch {
                         try Task.checkCancellation()
                         guard offer || selectedModel != model else { throw error }
@@ -67,7 +68,7 @@ actor ClaudeAPIClient {
                         failed = true
                         selectedModel = model
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, model: model, offerAdvisor: false, beta: false)
+                            tools: tools, forceSearch: placeRequest && round == 0, model: model, offerAdvisor: false, beta: false)
                     }
 
                     try Task.checkCancellation()
@@ -97,6 +98,11 @@ actor ClaudeAPIClient {
                         }
                         .joined()
 
+                    if placeRequest && round == 0 && !toolUses.contains(where: { $0["name"] as? String == "search_web" }) {
+                        continuation.yield(.complete("The place search didn't start. Please try again.", nil))
+                        continuation.finish()
+                        return
+                    }
                     if stopReason == "tool_use", !toolUses.isEmpty {
                         if toolUses.count == 1, let final = toolUses.first, final["name"] as? String == "list_places",
                            tools.contains(where: { $0.name == "list_places" }), let input = final["input"] {
@@ -145,6 +151,11 @@ actor ClaudeAPIClient {
                                 } else {
                                     searches += 1
                                     let batch = try await executeTool(name, inputJSON)
+                                    if placeRequest && batch.pages.isEmpty {
+                                        continuation.yield(.complete("Web search found no matching pages. Try a different area.", nil))
+                                        continuation.finish()
+                                        return
+                                    }
                                     var lines = batch.answer.map { ["Answer: " + $0] } ?? []
                                     for page in batch.pages {
                                         pages.append(page)
@@ -155,6 +166,11 @@ actor ClaudeAPIClient {
                                 }
                             } catch {
                                 try Task.checkCancellation()
+                                if placeRequest {
+                                    continuation.yield(.complete("Web search failed. Please try again later.", nil))
+                                    continuation.finish()
+                                    return
+                                }
                                 result = "Search unavailable"
                             }
 
@@ -173,7 +189,7 @@ actor ClaudeAPIClient {
                         throw ClaudeError.invalidResponse
                     }
                     #if DEBUG
-                    if let fixture, fixture.name == "partial" {
+                    if let fixture, ["partial", "stage"].contains(fixture.name) {
                         continuation.yield(.textDelta(String(text.prefix(5))))
                         await fixture.waitForRelease()
                         continuation.yield(.textDelta(String(text.dropFirst(5))))
@@ -213,7 +229,7 @@ actor ClaudeAPIClient {
         messages: [[String: Any]],
         systemPrompt: String?,
         tools: [ClaudeTool],
-        model: String, offerAdvisor: Bool, beta: Bool
+        forceSearch: Bool, model: String, offerAdvisor: Bool, beta: Bool
     ) async throws -> [String: Any] {
         var request = URLRequest(url: baseURL)
         request.httpMethod = "POST"
@@ -235,6 +251,7 @@ actor ClaudeAPIClient {
         if let systemPrompt {
             body["system"] = systemPrompt
         }
+        if forceSearch { body["tool_choice"] = ["type": "tool", "name": "search_web", "disable_parallel_tool_use": true] }
         var definitions = tools.map(\.dictionary)
         if beta { request.setValue("advisor-tool-2026-03-01", forHTTPHeaderField: "anthropic-beta") }
         if offerAdvisor {
@@ -373,7 +390,7 @@ enum ClaudeError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidResponse:
-            return "Invalid response from API"
+            return "I couldn’t verify that answer. Try again."
         case .httpError(let code):
             return "Reply unavailable (HTTP \(code))"
         case .noAPIKey:
@@ -423,6 +440,7 @@ actor ServiceFixture {
             if url.host == "api.tavily.com" {
                 payload = #"{"results":[{"url":"https://shop.example/store","title":"Tool House","content":"Testikatu 2, Helsinki"}]}"#
             } else if (json["messages"] as? [Any])?.count == 1 {
+                guard (json["tool_choice"] as? [String: Any])?["name"] as? String == "search_web" else { throw URLError(.badServerResponse) }
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"shop","name":"search_web","input":{"query":"hardware in Helsinki"}}]}"#
             } else {
                 payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"places","name":"list_places","input":{"branches":[{"name":"Tool House","address":"Testikatu 2, Helsinki","page":1}]}}]}"#
@@ -472,6 +490,8 @@ actor ServiceFixture {
             payload = #"{"content":[]}"#
         case "offline":
             payload = #"{"content":[{"type":"text","text":"Back online."}]}"#
+        case "stage":
+            payload = #"{"content":[{"type":"text","text":"*whirrs and tilts screen*\n\nSunny in Helsinki."}]}"#
         case "partial":
             payload = #"{"content":[{"type":"text","text":"Sunny in Helsinki."}]}"#
         case "late" where url.host == "api.tavily.com":

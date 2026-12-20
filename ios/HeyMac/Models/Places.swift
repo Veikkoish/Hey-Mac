@@ -88,3 +88,7 @@ nonisolated struct Places: Sendable, Encodable {
         }
     }
 }
+
+extension Places {
+    init(branches: [Branch]) { self.branches = branches }
+}

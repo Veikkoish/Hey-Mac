@@ -3,17 +3,32 @@ import XCTest
 @MainActor
 final class ServiceFlowTests: XCTestCase {
     private let app = XCUIApplication()
+    private var recording = false
+
+    private func stopClip() {
+        if recording { print("HEYMAC_CLIP end \(Date().timeIntervalSince1970)") }
+        recording = false
+    }
+
+    override func tearDown() {
+        MainActor.assumeIsolated { stopClip() }
+        super.tearDown()
+    }
 
     private func item(_ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id]
     }
 
-    private func launch(_ scenario: String) {
+    private func launch(_ scenario: String, test: String = #function) {
         continueAfterFailure = false
         BezelCheck.prepare(app)
         app.launchEnvironment["HEYMAC_UI_TEST"] = scenario
+        stopClip()
         app.launch()
         XCTAssertTrue(item("face").waitForExistence(timeout: 10))
+        recording = true
+        let method = name.components(separatedBy: " ").last?.filter { $0.isLetter || $0.isNumber } ?? test
+        print("HEYMAC_CLIP begin \(Date().timeIntervalSince1970) \(method) \(scenario)")
     }
 
     private func expectValue(_ id: String, _ value: String) {
@@ -42,7 +57,7 @@ final class ServiceFlowTests: XCTestCase {
     func testTimerWithoutCloudOrAlertPermission() {
         launch("timers")
         expectValue("face", "Speaking...")
-        XCTAssertEqual(item("response").label, "Pasta has 9 minutes left. No alert scheduled. Check notification settings.")
+        XCTAssertEqual(item("response").label, "Pasta has 9 minutes left. No background alert. Check notification settings.")
     }
 
     private func checkResearchMode(_ scenario: String, prefix: String = "") {
@@ -60,6 +75,83 @@ final class ServiceFlowTests: XCTestCase {
         checkResearchMode("adviceError", prefix: "I couldn't get a second opinion. ")
     }
 
+    func testTimerCountdownEchoAndMute() {
+        launch("timerEcho")
+        expectValue("face", "Speaking...")
+        XCTAssertTrue(item("countdown-pasta").exists)
+        app.buttons["advance"].tap()
+        expectValue("advance", "echo")
+        expectValue("face", "Speaking...")
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("transcript").wait(for: \.label, toEqual: "How long is left on pasta?", timeout: 4))
+        item("face").press(forDuration: 2.3)
+        expectValue("face", "Muted")
+        XCTAssertTrue(item("countdown-pasta").exists)
+    }
+
+    private func checkAlarm(voice: Bool) {
+        launch(voice ? "alarmVoice" : "alarm")
+        XCTAssertTrue(item("countdown-tea").exists || item("countdown-tea").waitForExistence(timeout: 2))
+        XCTAssertTrue(item("finished").waitForExistence(timeout: 8))
+        BezelCheck.check(app, shot: XCUIScreen.main.screenshot())
+        XCTAssertTrue(app.buttons["dismissTimer"].exists)
+        XCTAssertTrue(app.buttons["repeatTimer"].exists)
+        app.buttons[voice ? "advance" : "repeatTimer"].tap()
+        XCTAssertTrue(item("countdown-tea").exists || item("countdown-tea").waitForExistence(timeout: 2))
+        XCTAssertTrue(item("finished").waitForExistence(timeout: 8))
+        app.buttons[voice ? "advance" : "dismissTimer"].tap()
+        XCTAssertTrue(item("finished").waitForNonExistence(timeout: 3))
+        expectValue("face", "Listening...")
+        XCTAssertFalse(item("countdown-tea").exists)
+    }
+
+    func testAlarmRepeatAndCancelButtons() { checkAlarm(voice: false) }
+    func testAlarmRepeatAndThanksByVoice() { checkAlarm(voice: true) }
+
+    func testCapabilityOverview() {
+        launch("capabilities")
+        expectValue("face", "Speaking...")
+        XCTAssertTrue(item("response").label.contains("timers and find places"))
+    }
+
+    func testStageDirectionsNeverAppear() {
+        launch("stage")
+        expectValue("advance", "*whir")
+        XCTAssertFalse(item("response").exists)
+        app.buttons["advance"].tap()
+        expectValue("face", "Speaking...")
+        XCTAssertEqual(item("response").label, "Sunny in Helsinki.")
+    }
+
+    func testNamedCityAndSearchFailures() {
+        for (scenario, expected) in [("mapCity", "Apple Maps found Bistro"),
+                                     ("mapEmpty", "Apple Maps found no matching"),
+                                     ("mapFailure", "I couldn't reach Apple Maps")] {
+            launch(scenario)
+            expectValue("face", "Speaking...")
+            XCTAssertTrue(item("response").label.hasPrefix(expected))
+        }
+    }
+
+    func testMissingLocationAsksThenUsesSpokenArea() {
+        launch("mapNearby")
+        expectValue("face", "Speaking...")
+        XCTAssertTrue(item("response").label.contains("Which town"))
+        app.buttons["advance"].tap()
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Apple Maps found Tool House, Testikatu 2, Helsinki. Opening hours unverified.", timeout: 5))
+    }
+
+    func testOverlappingTimersRemainInStandby() {
+        launch("overlap")
+        expectValue("face", "Speaking...")
+        app.buttons["advance"].tap()
+        expectValue("advance", "two")
+        app.buttons["advance"].tap()
+        expectValue("face", "Standby")
+        XCTAssertTrue(item("countdown-pasta").exists)
+        XCTAssertTrue(item("countdown-tea").exists)
+    }
+
     func testComparisonKeepsSpokenOrderAndExpires() {
         launch("products")
         expectValue("face", "Speaking...")
@@ -74,7 +166,7 @@ final class ServiceFlowTests: XCTestCase {
     func testUnknownProductPageCannotBecomeRecommendation() {
         launch("badPage")
         expectValue("face", "Listening...")
-        XCTAssertEqual(item("error").label, "Invalid response from API")
+        XCTAssertEqual(item("error").label, "I couldn’t verify that answer. Try again.")
         XCTAssertFalse(item("replyScroll").exists)
     }
 
@@ -106,7 +198,7 @@ final class ServiceFlowTests: XCTestCase {
     func testDisconnectedRequestShowsErrorAndResumesListening() {
         launch("offline")
         XCTAssertTrue(item("error").waitForExistence(timeout: 5))
-        XCTAssertFalse(item("error").label.isEmpty)
+        XCTAssertEqual(item("error").label, "Offline. Timers still work.")
         expectValue("face", "Listening...")
         XCTAssertFalse(item("replyScroll").exists)
         XCTAssertFalse(item("transcript").exists)

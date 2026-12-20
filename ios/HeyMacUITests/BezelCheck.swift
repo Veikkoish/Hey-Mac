@@ -69,6 +69,8 @@ enum BezelCheck {
 @MainActor
 final class BezelCheckTests: XCTestCase {
     func testArtworkJustInsideEachCutoutEdgeIsRejected() {
+        print("HEYMAC_CLIP begin \(Date().timeIntervalSince1970) testBezel pixel-check")
+        defer { print("HEYMAC_CLIP end \(Date().timeIntervalSince1970)") }
         let screen = CGRect(x: 0, y: 0, width: 812, height: 375)
         let blank = [UInt8](repeating: 0, count: 812 * 375 * 4)
         for (x, y) in [(36, 185), (776, 185), (160, 12), (160, 363), (406, 187)] {

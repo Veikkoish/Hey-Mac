@@ -42,3 +42,4 @@ hardware/Assets/
 hardware/Renders/
 hardware/Exports/*
 !hardware/Exports/*.stl
+/ios/TestRun.mp4

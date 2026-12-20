@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var expressionManager = ExpressionManager()
     @StateObject private var assistant = AssistantViewModel()
@@ -14,7 +15,7 @@ struct ContentView: View {
                     || assistant.isSessionActive)
             // Side panel + face shift only when there's a real question or a reply —
             // not for wake-word-only (transcript stays empty while the face animates).
-            let showSidePanel = showTranscript || !assistant.response.isEmpty
+            let showSidePanel = assistant.finished.first != nil || showTranscript || !assistant.response.isEmpty
             // Disp-front.stl has a 123.6 × 59.2 mm opening. Leave additional
             // clearance for rounded corners, the notch and mounting tolerance.
             VStack(spacing: 6) {
@@ -30,7 +31,27 @@ struct ContentView: View {
                         faceControl(diameter: diameter, height: diameter * scale)
                             .simultaneousGesture(muteHold)
                             .offset(x: showSidePanel ? -(panelWidth + 16) / 2 : 0)
-                        if showSidePanel {
+                        if let alarm = assistant.finished.first {
+                            VStack(spacing: 12) {
+                                Text("\(alarm.name.capitalized) finished")
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .accessibilityIdentifier("finished")
+                                HStack(spacing: 12) {
+                                    Button("Cancel") { Task { await assistant.answerTimer(repeatTimer: false) } }
+                                        .tint(.black.opacity(0.44))
+                                        .accessibilityIdentifier("dismissTimer")
+                                    Button("Repeat") { Task { await assistant.answerTimer(repeatTimer: true) } }
+                                        .accessibilityIdentifier("repeatTimer")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
+                                .tint(.indigo)
+                            }
+                            .frame(width: panelWidth)
+                            .offset(x: (diameter + 16) / 2)
+                        } else if showSidePanel {
                             dialogueSidePanel(showTranscript: showTranscript,
                                               maxHeight: area.size.height * 0.58)
                                 .frame(width: panelWidth)
@@ -43,6 +64,9 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(reduceMotion ? nil : .easeInOut(duration: showSidePanel ? 0.35 : 0.75),
                                value: showSidePanel)
+                }
+                if !assistant.countdowns.isEmpty {
+                    CountdownStrip(deadlines: assistant.countdowns)
                 }
                 if assistant.isMuted {
                     Button {
@@ -124,6 +148,9 @@ struct ContentView: View {
                 .ignoresSafeArea()
         }
         .statusBar(hidden: true)
+        .onChange(of: scenePhase) { _, phase in
+            assistant.timerVisibility(phase == .active)
+        }
         .onAppear {
             assistant.expressionManager = expressionManager
             Task { await assistant.startContinuousListening() }
@@ -266,4 +293,30 @@ private struct Headphones: View {
 
 #Preview {
     ContentView()
+}
+
+private struct CountdownStrip: View {
+    let deadlines: [String: Date]
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let active = deadlines.sorted { $0.value < $1.value }
+            HStack(spacing: 14) {
+                ForEach(active.prefix(3), id: \.key) { name, date in
+                    let seconds = max(0, Int(ceil(date.timeIntervalSince(context.date))))
+                    let clock = String(format: "%02d:%02d", seconds / 60, seconds % 60)
+                    Text("\(name.capitalized)  \(clock)")
+                        .accessibilityIdentifier("countdown-" + name)
+                }
+                if active.count > 3 { Text("+\(active.count - 3)") }
+            }
+            .font(.headline.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(.black.opacity(0.42), in: Capsule())
+        }
+    }
 }

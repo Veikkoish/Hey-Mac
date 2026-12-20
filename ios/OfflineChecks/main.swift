@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 
 // Standalone checks compile the pure app models without provider clients.
 enum ClaudeError: Error { case invalidResponse }
@@ -81,7 +82,7 @@ func checkTimers() async {
     precondition(expired == "No active timers.")
     alerts.allowed = false
     let denial = await say("Set a toast timer for one minute and twenty-five seconds", 700)
-    precondition(denial.contains("1 minute 25 seconds") && denial.contains("No alert"))
+    precondition(denial.contains("1 minute 25 seconds") && denial.contains("No background alert"))
     precondition(TimerCommand("set a test timer for -2 minutes") == .help)
 }
 await checkTimers()
@@ -101,3 +102,47 @@ precondition(history.phoneResult != nil)
 history.invalidateSelection()
 history.record("Find stores", reply: "Which area?", result: nil)
 precondition(history.phoneResult == nil && !history.pages.isEmpty)
+
+let staged = "*whirrs and tilts screen*\n\nTen minutes."
+for n in 1...staged.count {
+    let output = ReplyText.clean(String(staged.prefix(n)), partial: true)
+    precondition(!output.contains("whirr") && !output.contains("tilt"))
+}
+precondition(ReplyText.clean(staged) == "Ten minutes.")
+precondition(ReplyText.clean("First line\nUse *real* butter.") == "First line\nUse *real* butter.")
+precondition(TimerCommand("Could you set me a ten-minute pasta timer?") == .start("pasta", 600))
+precondition(TimerCommand("Set a timer for ten minutes called pasta") == .start("pasta", 600))
+let clock = NamedTimers(defaults: nil, alerts: FakeAlerts())
+let zero = Date(timeIntervalSince1970: 0)
+_ = await clock.apply(.start("eggs", 5), now: zero)
+_ = await clock.apply(.extend("eggs", 2), now: zero)
+precondition(clock.collectFinished(now: zero.addingTimeInterval(6)).isEmpty)
+precondition(clock.collectFinished(now: zero.addingTimeInterval(7)).first?.seconds == 7)
+precondition(clock.collectFinished(now: zero.addingTimeInterval(8)).isEmpty)
+precondition(TimerCommand("Start a 10 minute timer for pasta") == .start("pasta", 600))
+precondition(TimerCommand("Set a timer for ten minutes") == .start("timer", 600))
+precondition(TimerCommand("Set a timer for pasta for 10 minutes") == .start("pasta", 600))
+for web in [true, false] {
+    for delivery in [true, false] {
+        let capabilities = AssistantCapabilities(webSearch: web, delivery: delivery, reasoning: true)
+        let overview = capabilities.answer("What are you able to do?")!
+        precondition(overview.contains("timers") && overview.contains("compare products") == web)
+        precondition(capabilities.answer("Can you send links to my phone?")!.hasPrefix("Yes") == delivery)
+        precondition(capabilities.answer("Can you search the web?")!.hasPrefix("Yes") == web)
+    }
+}
+let named = PlaceQuery("Look up restaurants in Helsinki")!
+precondition(!named.wantsNearby && named.resolved(desk: "Turku", current: "Espoo") == named.raw)
+let nearbyStore = PlaceQuery("Find a hardware store near me")!
+precondition(nearbyStore.wantsNearby && nearbyStore.resolved(desk: nil, current: nil) == nil)
+precondition(nearbyStore.resolved(desk: "Kallio", current: "Turku") == "Find a hardware store in Kallio")
+precondition(nearbyStore.resolved(desk: nil, current: "Turku") == "Find a hardware store in Turku")
+let sound = try AVAudioPlayer(data: TimerChime.wave)
+precondition(abs(sound.duration - 3) < 0.01)
+precondition(TimerChime.wave[44..<44144].contains { $0 != 0 })
+for phrase in ["Dismiss!", "Cancel", "Okay", "OK.", "thanks", "Thank you"] {
+    precondition(AlarmAction(phrase) == .dismiss)
+}
+precondition(AlarmAction("repeat") == .restart && AlarmAction("don't repeat") == nil)
+precondition(PlaceQuery("Find a nearby restaurant")?.resolved(desk: "Kallio", current: nil) == "Find a restaurant in Kallio")
+precondition(ReplyText.clean("*Important*\nKeep this.") == "*Important*\nKeep this.")

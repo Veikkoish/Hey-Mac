@@ -10,7 +10,8 @@ final class TimerNotifications: NSObject, TimerAlerts, UNUserNotificationCenterD
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        // The foreground countdown owns the chime and controls.
+        notification.request.identifier.hasPrefix("timer.") ? [] : [.banner, .sound]
     }
 
     func replace(name: String, deadline: Date) async -> Bool {
@@ -47,7 +48,8 @@ final class TimerNotifications: NSObject, TimerAlerts, UNUserNotificationCenterD
 
 #if DEBUG
 struct SilentTimerAlerts: TimerAlerts {
-    func replace(name: String, deadline: Date) async -> Bool { false }
+    let allowed: Bool
+    func replace(name: String, deadline: Date) async -> Bool { allowed }
     func remove(name: String) {}
 }
 #endif
