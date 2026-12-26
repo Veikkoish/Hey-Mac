@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		0C2C2F322F3262DA0088FD90 /* videos in Resources */ = {isa = PBXBuildFile; fileRef = 0C2C2F302F3262DA0088FD90 /* videos */; };
-		0C2C2F332F3262DA0088FD90 /* animations_manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 0C2C2F312F3262DA0088FD90 /* animations_manifest.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -23,8 +21,6 @@
 
 /* Begin PBXFileReference section */
 		0C2C2F152F3262DA0088FD90 /* HeyMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HeyMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0C2C2F302F3262DA0088FD90 /* videos */ = {isa = PBXFileReference; lastKnownFileType = folder; name = videos; path = ../animations/assets/videos; sourceTree = "<group>"; };
-		0C2C2F312F3262DA0088FD90 /* animations_manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = animations_manifest.json; path = ../animations/assets/animations_manifest.json; sourceTree = "<group>"; };
 		0C2C2F512F3262DA0088FD90 /* HeyMacUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HeyMacUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -81,8 +77,6 @@
 		0C2C2F342F3262DA0088FD90 /* Animations */ = {
 			isa = PBXGroup;
 			children = (
-				0C2C2F312F3262DA0088FD90 /* animations_manifest.json */,
-				0C2C2F302F3262DA0088FD90 /* videos */,
 			);
 			name = Animations;
 			sourceTree = "<group>";
@@ -177,8 +171,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0C2C2F332F3262DA0088FD90 /* animations_manifest.json in Resources */,
-				0C2C2F322F3262DA0088FD90 /* videos in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

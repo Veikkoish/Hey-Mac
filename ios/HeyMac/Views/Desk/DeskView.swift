@@ -11,7 +11,6 @@ struct DeskView: View {
     @State private var chosenTimer: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var expressionManager = ExpressionManager()
     @StateObject private var assistant: AssistantViewModel
 
     init(app: AppModel) {
@@ -150,7 +149,6 @@ struct DeskView: View {
             assistant.timerVisibility(phase == .active)
         }
         .onAppear {
-            assistant.expressionManager = expressionManager
             Task { await assistant.startContinuousListening() }
         }
         .onDisappear { assistant.shutDown() }
@@ -291,26 +289,18 @@ struct DeskView: View {
         }
     }
 
-    @ViewBuilder
     private var faceView: some View {
-        if expressionManager.isTransitioning,
-           let url = expressionManager.getCurrentVideoURL() {
-            AnimationPlayer(videoURL: url, looping: false)
-        } else {
-            let resting = !assistant.isSessionActive && (assistant.state == .idle || assistant.state == .wakeListening)
-            let thinking = expressionManager.currentState == .questioning
-            let progress = expressionProgress(thinking: thinking)
-            ExpressiveFace(mouth: assistant.speechSynthesizer.mouth, progress: progress, idleAmount: resting && progress == 0 ? 1 : 0)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: thinking)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: resting)
-        }
+        let resting = !assistant.isSessionActive && (assistant.state == .idle || assistant.state == .wakeListening)
+        return ExpressiveFace(mouth: assistant.speechSynthesizer.mouth, pose: pose, idleAmount: resting && assistant.expression == .smile ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: assistant.expression == .wink ? 0.18 : 0.5), value: assistant.expression)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: resting)
     }
 
-    private func expressionProgress(thinking: Bool) -> CGFloat {
+    private var pose: FacePose {
         #if DEBUG
-        if Launch.scenario == "midpoint" { return 0.5 }
+        if Launch.scenario == "midpoint" { return FacePose.smile.blended(with: .questioning, 0.5) }
         #endif
-        return thinking ? 1 : 0
+        return assistant.expression.pose
     }
 
     private func faceControl(diameter: CGFloat, height: CGFloat) -> some View {

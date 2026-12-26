@@ -1,127 +1,13 @@
 import SwiftUI
-import AVFoundation
-
-/// Video player view for displaying facial animations
-struct AnimationPlayer: View {
-    let videoURL: URL?
-    let looping: Bool
-    
-    init(videoURL: URL?, looping: Bool = true) {
-        self.videoURL = videoURL
-        self.looping = looping
-    }
-    
-    var body: some View {
-        PlayerContainer(videoURL: videoURL, looping: looping)
-    }
-}
-
-private struct PlayerContainer: UIViewRepresentable {
-    let videoURL: URL?
-    let looping: Bool
-    
-    func makeUIView(context: Context) -> PlayerContainerView {
-        PlayerContainerView()
-    }
-    
-    func updateUIView(_ uiView: PlayerContainerView, context: Context) {
-        uiView.configure(url: videoURL, looping: looping)
-    }
-    
-    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: ()) {
-        uiView.tearDown()
-    }
-}
-
-final class PlayerContainerView: UIView {
-    private var player: AVPlayer?
-    private var playerLayer: AVPlayerLayer?
-    private var endObserver: NSObjectProtocol?
-    private var currentURL: URL?
-    private var looping = true
-    
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isUserInteractionEnabled = false
-    }
-    
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-    
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        playerLayer?.frame = bounds
-    }
-    
-    func configure(url: URL?, looping: Bool) {
-        self.looping = looping
-        guard currentURL != url else { return }
-        currentURL = url
-        tearDown(keepURL: true)
-        
-        guard let url else { return }
-        
-        let item = AVPlayerItem(url: url)
-        let player = AVPlayer(playerItem: item)
-        player.isMuted = true
-        
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspectFill
-        layer.frame = bounds
-        self.layer.addSublayer(layer)
-        
-        self.player = player
-        self.playerLayer = layer
-        
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: item,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            if self.looping {
-                self.player?.seek(to: .zero)
-                self.player?.play()
-            }
-        }
-        
-        player.play()
-    }
-    
-    func tearDown(keepURL: Bool = false) {
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-            self.endObserver = nil
-        }
-        player?.pause()
-        playerLayer?.removeFromSuperlayer()
-        player = nil
-        playerLayer = nil
-        if !keepURL {
-            currentURL = nil
-        }
-    }
-    
-    deinit {
-        tearDown()
-    }
-}
-
-#Preview {
-    AnimationPlayer(videoURL: nil)
-        .frame(width: 400, height: 300)
-}
 
 /// Keep the same view identity so a quick reply can reverse a partial transition.
 struct ExpressiveFace: View, Animatable {
     @ObservedObject var mouth: SpeechMouth
-    var progress: CGFloat
+    var pose: FacePose
     var idleAmount: CGFloat
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(progress, idleAmount) }
-        set { (progress, idleAmount) = (newValue.first, newValue.second) }
+    var animatableData: AnimatablePair<FacePose, CGFloat> {
+        get { AnimatablePair(pose, idleAmount) }
+        set { (pose, idleAmount) = (newValue.first, newValue.second) }
     }
 
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -136,14 +22,15 @@ struct ExpressiveFace: View, Animatable {
 
     var body: some View {
         let opening = reduceMotion || scenePhase != .active ? 0 : mouth.opening
-        let still = reduceMotion || scenePhase != .active || progress == 1 || (idleAmount == 0 && progress == 0)
+        let still = reduceMotion || scenePhase != .active || idleAmount == 0
+        // The artwork for the two faces it covers, so they look exactly as drawn.
+        let asset = pose == .smile ? "SmileyFace" : pose == .questioning ? "QuestioningFace" : nil
         // Keep a single layer as the dialogue panel closes and idle motion resumes.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { tick in
+        TimelineView(IdleSchedule(start: start, paused: still)) { tick in
             let t = max(0, tick.date.timeIntervalSince(start))
             let idle = Double(idleAmount)
             Canvas { context, size in
-                if still {
-                    let asset = progress >= 0.5 ? "QuestioningFace" : "SmileyFace"
+                if still, let asset {
                     context.draw(Image(asset), in: CGRect(origin: .zero, size: size))
                     if opening > 0 {
                         let scale = min(size.width, size.height) / 600
@@ -168,7 +55,7 @@ struct ExpressiveFace: View, Animatable {
 
         // Keep the original brows and smile. Draw the eye rings
         // and highlights independently so the gaze can change.
-        if progress > 0 {
+        if pose != .smile {
             drawExpression(in: &context, opening: opening)
         } else {
             var layer = context
@@ -179,7 +66,7 @@ struct ExpressiveFace: View, Animatable {
         }
 
         let phase = t.truncatingRemainder(dividingBy: 19)
-        let blink: Double = [2.8, 8.1, 8.43, 12.6, 17.4].map { peak in
+        let blink: Double = IdleSchedule.blinks.map { peak in
             max(0, 1 - abs(phase - peak) / (phase < peak ? 0.09 : 0.14))
         }.max() ?? 0
 
@@ -190,10 +77,12 @@ struct ExpressiveFace: View, Animatable {
         let right = glance(3.1, 4.7) + glance(13.9, 15.1)
         let up = glance(9.4, 10.6)
         // Both source images use the same eye centers throughout the transition.
-        for x in [197.0, 395.0] {
-            let height = 132 - 118 * blink * idle
-            var eye = Path(ellipseIn: CGRect(x: x - 53.5, y: 244 - height / 2,
-                                             width: 107, height: height))
+        for (x, lid) in [(197.0, pose[.leftEye]), (395.0, pose[.rightEye])] {
+            // Closing never makes an eye wider, wide eyes grow both ways.
+            let wide = max(1, lid)
+            let height = 132 * lid - max(0, 132 * lid - 14) * blink * idle
+            var eye = Path(ellipseIn: CGRect(x: x - 53.5 * wide, y: 244 - height / 2,
+                                             width: 107 * wide, height: height))
             let opening = max(0, height - 41)
             if opening > 0 {
                 let center = x + 7 + 7 * right - 12 * up
@@ -210,7 +99,6 @@ struct ExpressiveFace: View, Animatable {
 
     // Match the generator's tapered quadratic curves with fixed eye spacing.
     private func drawExpression(in context: inout GraphicsContext, opening: CGFloat, mouthOnly: Bool = false) {
-        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * progress }
         func stroke(_ start: CGPoint, _ control: CGPoint, _ end: CGPoint, width: CGFloat, spread: CGFloat = 0) {
             var outline = Path()
             // Trace one edge of the curve, then the opposite edge in reverse.
@@ -234,18 +122,78 @@ struct ExpressiveFace: View, Animatable {
             context.fill(outline, with: .color(.white))
         }
 
-        if !mouthOnly {
-            let left: CGFloat = 173
-            let right: CGFloat = 427
-            stroke(CGPoint(x: left - 70, y: mix(160, 121)),
-                   CGPoint(x: left, y: mix(97, 76)),
-                   CGPoint(x: left + 70, y: mix(125, 97)), width: 21)
-            stroke(CGPoint(x: right - 70, y: mix(125, 153)),
-                   CGPoint(x: right, y: mix(97, 188)),
-                   CGPoint(x: right + 70, y: mix(160, 181)), width: 21)
+        func curve(_ first: FacePose.Part, width: CGFloat, spread: CGFloat = 0) {
+            stroke(pose.point(first, 0), pose.point(first, 1), pose.point(first, 2), width: width, spread: spread)
         }
-        stroke(CGPoint(x: mix(98, 125), y: mix(366, 377)),
-               CGPoint(x: mix(349, 300), y: mix(567, 398)),
-               CGPoint(x: mix(502, 475), y: mix(359, 377)), width: 24, spread: 48 * opening)
+        if !mouthOnly {
+            curve(.leftBrow, width: 21)
+            curve(.rightBrow, width: 21)
+        }
+        curve(.mouth, width: 24, spread: 48 * opening)
+    }
+}
+
+/// Where the brows, eyes and mouth are, in the artwork's 600-point square.
+/// Poses blend into each other from wherever the face is.
+struct FacePose: VectorArithmetic {
+    enum Part: Int { case leftBrow = 0, rightBrow = 6, mouth = 12, leftEye = 18, rightEye = 19 }
+    private var values: [Double]
+
+    private init(_ values: [Double]) { self.values = values }
+    subscript(_ part: Part) -> Double { values[part.rawValue] }
+    /// A curve is a start, a control and an end point.
+    func point(_ part: Part, _ index: Int) -> CGPoint { CGPoint(x: values[part.rawValue + 2 * index], y: values[part.rawValue + 2 * index + 1]) }
+
+    static let smile = FacePose([103, 160, 173, 97, 243, 125, 357, 125, 427, 97, 497, 160, 98, 366, 349, 567, 502, 359, 1, 1])
+    static let questioning = FacePose([103, 121, 173, 76, 243, 97, 357, 153, 427, 188, 497, 181, 125, 377, 300, 398, 475, 377, 1, 1])
+    /// Your turn. Wide eyes, brows up, a small mouth.
+    static let listening = FacePose([108, 122, 173, 58, 238, 92, 354, 92, 419, 58, 484, 122, 205, 396, 300, 466, 395, 396, 1.12, 1.12])
+    /// It didn't work. Not a tragedy.
+    static let sorry = FacePose([106, 158, 168, 118, 240, 88, 352, 88, 424, 118, 486, 158, 165, 408, 300, 384, 435, 408, 0.94, 0.94])
+    static let wink = FacePose([103, 160, 173, 97, 243, 125, 357, 142, 427, 122, 497, 168, 98, 366, 349, 567, 502, 359, 1, 0.12])
+
+    func blended(with other: FacePose, _ amount: Double) -> FacePose { var mix = other - self; mix.scale(by: amount); return self + mix }
+
+    static let zero = FacePose(Array(repeating: 0, count: 20))
+    static func + (a: FacePose, b: FacePose) -> FacePose { FacePose(zip(a.values, b.values).map(+)) }
+    static func - (a: FacePose, b: FacePose) -> FacePose { FacePose(zip(a.values, b.values).map(-)) }
+    mutating func scale(by amount: Double) { values = values.map { $0 * amount } }
+    var magnitudeSquared: Double { values.reduce(0) { $0 + $1 * $1 } }
+}
+
+enum FaceExpression {
+    case smile, questioning, listening, sorry, wink
+
+    var pose: FacePose {
+        switch self {
+        case .smile: .smile
+        case .questioning: .questioning
+        case .listening: .listening
+        case .sorry: .sorry
+        case .wink: .wink
+        }
+    }
+}
+
+/// The face rests on a desk all day. Slow drifting needs few frames, a blink needs more.
+nonisolated struct IdleSchedule: TimelineSchedule {
+    static let blinks = [2.8, 8.1, 8.43, 12.6, 17.4]
+    /// When the gaze moves away or back.
+    private static let glances = [3.1, 4.7, 9.4, 10.6, 13.9, 15.1]
+    let start: Date
+    let paused: Bool
+
+    static func interval(_ time: Double) -> Double {
+        let phase = time.truncatingRemainder(dividingBy: 19)
+        return (blinks + glances).contains { abs(phase - $0) < 0.3 } ? 1.0 / 30 : 1.0 / 12
+    }
+
+    func entries(from date: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        var next: Date? = date
+        return AnyIterator {
+            guard let now = next else { return nil }
+            next = paused ? nil : now.addingTimeInterval(Self.interval(max(0, now.timeIntervalSince(start))))
+            return now
+        }
     }
 }

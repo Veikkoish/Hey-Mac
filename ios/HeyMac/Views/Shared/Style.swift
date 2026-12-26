@@ -195,5 +195,5 @@ extension View {
 
 /// Animated only to show that something is happening.
 struct DeskFace: View {
-    var body: some View { ExpressiveFace(mouth: SpeechMouth(), progress: 0, idleAmount: 0).blendMode(.screen).accessibilityHidden(true) }
+    var body: some View { ExpressiveFace(mouth: SpeechMouth(), pose: .smile, idleAmount: 0).blendMode(.screen).accessibilityHidden(true) }
 }

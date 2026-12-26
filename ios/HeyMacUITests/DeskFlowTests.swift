@@ -179,6 +179,24 @@ final class DeskFlowTests: AppFlow {
         see(text("12 files renamed"))
     }
 
+    func testFaceFollowsTheConversation() {
+        launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac|are you offline?|thanks"])
+        tap(item("advance"))
+        let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+        XCTAssertEqual(XCTWaiter.wait(for: [listening], timeout: 5), .completed)
+        Thread.sleep(forTimeInterval: 0.7)
+        shot("Desk face listening")
+        item("advance").tap()
+        see(item("error"))
+        Thread.sleep(forTimeInterval: 0.7)
+        shot("Desk face sorry")
+        item("advance").tap()
+        // A thank you ends the conversation without another word.
+        XCTAssertTrue(item("error").waitForNonExistence(timeout: 3))
+        XCTAssertEqual(item("face").value as? String, "Standby")
+        shot("Desk face wink")
+    }
+
     func testErrorsOfferAWayOut() {
         launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, are you offline?|bad key"])
         tap(item("advance"))

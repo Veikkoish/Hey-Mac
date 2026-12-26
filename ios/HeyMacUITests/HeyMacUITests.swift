@@ -137,7 +137,7 @@ final class HeyMacUITests: XCTestCase {
         // Sample the outside edges of both white rings through the eye center.
         func edges(_ scenario: String) throws -> (CGFloat, CGFloat) {
             launch(scenario)
-            check(scenario == "wake" ? "Listening..." : idle)
+            check(["wake": "Listening...", "question": "Thinking..."][scenario] ?? idle, panel: scenario == "question" ? ["transcript"] : [])
             let face = element("face").frame
             let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: app.frame.size)
             let y = Int(face.minY + face.height * 244 / 600)
@@ -151,18 +151,23 @@ final class HeyMacUITests: XCTestCase {
 
         let normal = try edges("still")
         let middle = try edges("midpoint")
-        let thinking = try edges("wake")
+        let thinking = try edges("question")
         for pose in [middle, thinking] {
             XCTAssertEqual(pose.0, normal.0, accuracy: 3)
             XCTAssertEqual(pose.1, normal.1, accuracy: 3)
             XCTAssertEqual(pose.1 - pose.0, normal.1 - normal.0, accuracy: 3)
         }
+        // Listening opens the eyes a little, evenly to both sides.
+        let listening = try edges("wake")
+        XCTAssertEqual(normal.0 - listening.0, 6.5, accuracy: 3)
+        XCTAssertEqual(listening.1 - normal.1, 6.5, accuracy: 3)
     }
 
     func testConversation() {
-        // At the center of the artwork the smile sits near y=464, the
-        // questioning mouth near y=388. Sample the rendered pose after each turn.
-        func checkMouth(smiling: Bool, line: UInt = #line) {
+        // At the center of the artwork the smile sits near y=464, the listening
+        // mouth near y=431 and the questioning mouth near y=388.
+        enum Mouth { case smiling, listening, thinking }
+        func checkMouth(_ expected: Mouth, line: UInt = #line) {
             let face = element("face").frame
             let screen = app.frame.size
             let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: screen)
@@ -172,7 +177,8 @@ final class HeyMacUITests: XCTestCase {
                 return pixels[4 * (y * Int(screen.width) + x)] > 230
             }
             XCTAssertFalse(rows.isEmpty, line: line)
-            XCTAssertEqual(rows.contains { $0 > 425 }, smiling, line: line)
+            let lowest = rows.max() ?? 0
+            XCTAssertEqual(lowest > 455 ? .smiling : lowest > 415 ? .listening : Mouth.thinking, expected, line: line)
         }
 
         launch("flow")
@@ -182,23 +188,23 @@ final class HeyMacUITests: XCTestCase {
         let next = app.buttons["advance"]
         next.tap()
         check("Listening...")
-        checkMouth(smiling: false)
+        checkMouth(.listening)
         XCTAssertEqual(element("face").frame.midX, center, accuracy: 5)
         next.tap()
         check("Thinking...", panel: ["transcript"])
-        checkMouth(smiling: false)
+        checkMouth(.thinking)
         XCTAssertLessThan(element("face").frame.midX, center - 40)
         XCTAssertEqual(element("transcript").label, "What is the weather?")
         next.tap()
         check("Searching...", panel: ["transcript"])
-        checkMouth(smiling: false)
+        checkMouth(.thinking)
         next.tap()
         check("Speaking...", panel: ["transcript", "replyScroll"])
-        checkMouth(smiling: true)
+        checkMouth(.smiling)
         XCTAssertEqual(element("response").label, "Sunny in Helsinki.")
         next.tap()
         check("Listening...", panel: ["replyScroll"])
-        checkMouth(smiling: false)
+        checkMouth(.listening)
         next.tap()
         check(idle)
         XCTAssertEqual(element("face").frame.midX, center, accuracy: 5)

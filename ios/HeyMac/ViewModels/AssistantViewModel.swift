@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreLocation
+import SwiftUI
 
 /// Main view model orchestrating speech recognition, Claude API, and TTS
 @MainActor
@@ -82,7 +83,7 @@ class AssistantViewModel: ObservableObject {
         transcript = ""
         response = ""
         error = nil
-        expressionManager?.requestExpression(.smiley)
+        show(.smile)
         state = isMuted || sheet != nil ? .idle : .wakeListening
         if !isMuted && sheet == nil {
             Task { await resumeListeningAfterIgnoredSpeech() }
@@ -119,8 +120,8 @@ class AssistantViewModel: ObservableObject {
         return try? settings.makeBrain()
     }
 
-    // Expression manager reference
-    weak var expressionManager: ExpressionManager?
+    @Published private(set) var expression = FaceExpression.smile
+    private func show(_ face: FaceExpression) { if expression != face { expression = face } }
 
     private var cancellables = Set<AnyCancellable>()
     private var isProcessingUtterance = false
@@ -455,7 +456,7 @@ class AssistantViewModel: ObservableObject {
         error = nil
         action = nil
         state = .idle
-        expressionManager?.requestExpression(.smiley)
+        show(.smile)
         self.sheet = sheet
     }
 
@@ -511,7 +512,7 @@ class AssistantViewModel: ObservableObject {
             bargeInEnabledAt = nil
             speechSynthesizer.stop()
             speechRecognizer.stopListening()
-            expressionManager?.requestExpression(.smiley)
+            show(.smile)
             state = .idle
         } else if !isProcessingUtterance
             && state != .speaking
@@ -542,7 +543,7 @@ class AssistantViewModel: ObservableObject {
         let wake = containsWakeWord(trimmed)
         if wake != didReactToWakeWord {
             didReactToWakeWord = wake
-            expressionManager?.requestExpression(wake ? .questioning : .smiley)
+            show(wake ? .listening : .smile)
         }
     }
 
@@ -616,7 +617,7 @@ class AssistantViewModel: ObservableObject {
             messageToSend = userMessage
         } else {
             didReactToWakeWord = false
-            expressionManager?.requestExpression(.smiley)
+            show(.smile)
             await resumeListeningAfterIgnoredSpeech()
             return
         }
@@ -625,6 +626,19 @@ class AssistantViewModel: ObservableObject {
 
         if Self.isCancelCommand(messageToSend) {
             await cancelListening()
+            return
+        }
+
+        // A thank you ends the conversation. No reply needed, a wink will do.
+        if Persona.isFarewell(messageToSend) {
+            let generation = turnGeneration
+            speechRecognizer.pauseListening()
+            expireSession()
+            show(.wink)
+            AccessibilityNotification.Announcement("Chat ended").post()
+            await resumeListeningAfterIgnoredSpeech()
+            try? await Task.sleep(for: .seconds(1))
+            if generation == turnGeneration, expression == .wink { show(.smile) }
             return
         }
 
@@ -644,7 +658,7 @@ class AssistantViewModel: ObservableObject {
         state = .processing
         transcript = messageToSend
         response = ""
-        expressionManager?.requestExpression(.questioning)
+        show(.questioning)
 
         #if DEBUG
         if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" && localFixtures[scenario ?? ""] == nil { return }
@@ -841,7 +855,7 @@ class AssistantViewModel: ObservableObject {
                     response = ""
                     if status == .searching { conversation.invalidateSelection() }
                     state = status == .thinking ? .processing : .searching
-                    expressionManager?.requestExpression(.questioning)
+                    show(.questioning)
                 case .text(let text):
                     state = .processing
                     received += text
@@ -925,6 +939,8 @@ class AssistantViewModel: ObservableObject {
         case .addCredit: .addCredit
         }
         await finishTurn(resumeListening: true)
+        // Stays until the next question or the end of the conversation.
+        if !isMuted, error != nil { show(.sorry) }
     }
 
     func retry() async {
@@ -944,7 +960,7 @@ class AssistantViewModel: ObservableObject {
             return
         }
 
-        expressionManager?.requestExpression(.smiley)
+        show(Persona.isRegret(cleanText) ? .sorry : .smile)
         #if DEBUG
         if case .products(let result) = result, scenario != "delivery" { uiTestProgress = result.phoneSummary }
         #endif
@@ -1003,7 +1019,7 @@ class AssistantViewModel: ObservableObject {
             activateSession()
         } else {
             endSession()
-            expressionManager?.requestExpression(.smiley)
+            show(.smile)
         }
 
         if isMuted || !resumeListening {
@@ -1044,7 +1060,7 @@ class AssistantViewModel: ObservableObject {
         dismissCancellation()
         isSessionActive = true
         didReactToWakeWord = true
-        expressionManager?.requestExpression(.questioning)
+        show(.listening)
         if state == .wakeListening || state == .idle {
             state = .listening
         }
@@ -1123,7 +1139,7 @@ class AssistantViewModel: ObservableObject {
     private func expireSession() {
         guard isSessionActive, !isProcessingUtterance, state != .speaking else { return }
         endSession()
-        expressionManager?.requestExpression(.smiley)
+        show(.smile)
         response = ""
         transcript = ""
         error = nil
