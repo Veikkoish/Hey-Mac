@@ -7,6 +7,11 @@ struct Scanner: UIViewRepresentable {
     let found: (String) -> Void
 
     static var access: Access {
+        #if DEBUG
+        // Simulators have no camera to deny.
+        if Launch.has("camera-denied") { return .denied }
+        if Launch.has("camera-ask") { return .ask }
+        #endif
         guard AVCaptureDevice.default(for: .video) != nil else { return .missing }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: return .ready

@@ -107,8 +107,9 @@ class AssistantViewModel: ObservableObject {
                 state = .listening
                 scheduleSessionTimeout()
             }
-            if sheet == nil { await resumeListeningAfterIgnoredSpeech() }
         }
+        // The next alarm may still be ringing, and “stop” should work for it too.
+        if sheet == nil { await resumeListeningAfterIgnoredSpeech() }
     }
 
     private let phone: PhoneDelivery
@@ -324,6 +325,33 @@ class AssistantViewModel: ObservableObject {
         timers = NamedTimers(defaults: settings.defaults, alerts: TimerNotifications())
         watchTimers()
         setupBindings()
+        speechRecognizer.willStart = { [weak self] in
+            // A “Hey Mac” cut off by a call leaves no wide eyes behind.
+            guard let self, !self.isSessionActive, !self.isProcessingUtterance, self.expression == .listening else { return }
+            self.didReactToWakeWord = false
+            self.show(.smile)
+        }
+    }
+
+    private var hearingTrouble: String?
+
+    /// Back from another app, a call or a locked screen.
+    func visibility(_ phase: ScenePhase) {
+        timerVisibility(phase == .active)
+        if phase == .active { speechRecognizer.isSuspended = false }
+        guard !isMuted, sheet == nil, !isShutDown else { return }
+        #if DEBUG
+        if scenario != nil || isScripted { return }
+        #endif
+        switch phase {
+        case .background: speechRecognizer.suspend()
+        case .active where MicrophoneAccess.current == .granted:
+            // Access may have been turned on in Settings meanwhile.
+            if action == .systemSettings || action == .askMicrophone { error = nil; action = nil }
+            if speechRecognizer.isListening || isProcessingUtterance { break }
+            Task { await startContinuousListening() }
+        default: break
+        }
     }
 
     private func setupBindings() {
@@ -347,12 +375,23 @@ class AssistantViewModel: ObservableObject {
             .store(in: &cancellables)
 
         speechRecognizer.$error
-            .compactMap { $0 }
+            .removeDuplicates()
             .sink { [weak self] message in
                 guard let self, !self.isMuted else { return }
+                guard let message else {
+                    // It hears again.
+                    if let trouble = self.hearingTrouble, self.error == trouble {
+                        self.error = nil
+                        if self.state == .idle, self.sheet == nil { self.state = .wakeListening }
+                    }
+                    self.hearingTrouble = nil
+                    return
+                }
+                self.hearingTrouble = message
                 self.error = message
                 if !self.isProcessingUtterance {
                     self.endSession()
+                    self.show(.smile)
                     self.state = .idle
                 }
             }
@@ -404,13 +443,9 @@ class AssistantViewModel: ObservableObject {
             return
         }
 
-        do {
-            try speechRecognizer.startListening()
-            state = isSessionActive ? .listening : .wakeListening
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
+        state = isSessionActive ? .listening : .wakeListening
+        error = nil
+        speechRecognizer.startListening()
     }
 
     func handleTap(onFace: Bool) async {
@@ -1082,18 +1117,7 @@ class AssistantViewModel: ObservableObject {
         if scenario != nil || isScripted { return }
         #endif
         guard !isMuted, !isShutDown, sheet == nil else { return }
-        do {
-            try speechRecognizer.resumeListening()
-            if !speechRecognizer.isListening {
-                try speechRecognizer.startListening()
-            }
-        } catch {
-            self.error = error.localizedDescription
-            if state != .speaking {
-                endSession()
-                state = .idle
-            }
-        }
+        speechRecognizer.resumeListening()
     }
 
     private func containsWakeWord(_ text: String) -> Bool {

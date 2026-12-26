@@ -67,6 +67,25 @@ final class CompanionTests: AppFlow {
         see(text("What do you need?"))
     }
 
+    func testPairingWithoutTheCamera() {
+        launch("fresh,companion,camera-ask")
+        tap(app.tabBars.buttons["Settings"])
+        tap("Pair desk")
+        see(text("No pictures are taken"))
+        shot("Camera explained")
+        app.terminate()
+        launch("companion,camera-denied")
+        tap(app.tabBars.buttons["Settings"])
+        tap("Pair desk")
+        see(text("Camera access is off"))
+        see(button("Open iPhone Settings"))
+        XCTAssertTrue(text("Share code").exists)
+        shot("Camera denied")
+        checkTargets()
+        tap("Cancel")
+        see(button("Pair desk"))
+    }
+
     func testChatStreamsAndIsKept() {
         launch("fresh,companion")
         ask("What can I cook with eggs?")

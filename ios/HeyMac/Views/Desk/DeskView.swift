@@ -146,7 +146,7 @@ struct DeskView: View {
         }
         .statusBar(hidden: true)
         .onChange(of: scenePhase) { _, phase in
-            assistant.timerVisibility(phase == .active)
+            assistant.visibility(phase)
         }
         .onAppear {
             Task { await assistant.startContinuousListening() }

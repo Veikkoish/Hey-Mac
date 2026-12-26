@@ -58,7 +58,8 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     /// True when an OpenAI key is present (cloud path attempted).
     var usesCloudTTS: Bool { settings.services.contains(.openai) }
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer = AVSpeechSynthesizer()
+    private var watchdog: Task<Void, Never>?
     private let settings: AppSettings
     private let bestVoice: AVSpeechSynthesisVoice?
     private var preferredLocalVoice: AVSpeechSynthesisVoice? {
@@ -88,6 +89,8 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         synthesizer.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
                                                name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(audioReset),
+                                               name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
 
         if usesCloudTTS {
             voiceDescription = "OpenAI \(Self.openAIVoice) · \(Self.openAIModel)"
@@ -107,6 +110,13 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         lastError = nil
         configureAudioSession()
 
+        // Whoever waits for the end must not wait forever.
+        watchdog = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(45 + text.count / 6))
+            guard !Task.isCancelled, let self, self.speakGeneration == generation, self.isSpeaking else { return }
+            self.stop()
+        }
+
         if !local && (usesCloudTTS || playbackFixture != nil) {
             isSpeaking = true
             speakTask = Task { [weak self] in
@@ -114,6 +124,17 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             }
         } else {
             speakLocally(text)
+        }
+    }
+
+    /// iOS restarted its audio system. The old voice is dead and won't report back.
+    @objc private nonisolated func audioReset() {
+        Task { @MainActor in
+            speakGeneration += 1
+            synthesizer.delegate = nil
+            synthesizer = AVSpeechSynthesizer()
+            synthesizer.delegate = self
+            stop()
         }
     }
 
@@ -253,6 +274,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     }
 
     private func finishSpeaking() {
+        watchdog?.cancel()
         mouth.reset()
         activeUtterance = nil
         audioPlayer = nil

@@ -8,7 +8,8 @@ import Combine
 class SpeechRecognizer: ObservableObject {
     @Published var transcript: String = ""
     @Published var isListening: Bool = false
-    @Published var error: String?
+    /// Set only when listening keeps failing. Cleared when it works again.
+    @Published private(set) var error: String?
 
     /// Fired when an utterance is complete (final result or sentence end + silence).
     let utteranceCompleted = PassthroughSubject<String, Never>()
@@ -21,47 +22,127 @@ class SpeechRecognizer: ObservableObject {
     private var silenceTask: Task<Void, Never>?
     private var lastTranscript: String = ""
     private var shouldKeepListening = false
+    /// Paused for speech or an answer. Whoever paused it resumes it.
+    private var isPaused = false
+    private var retry = ListeningRetry()
+    /// The app is off screen, where it must not listen.
+    var isSuspended = false
+    /// Called before each new start.
+    var willStart: () -> Void = {}
+    private var healthTask: Task<Void, Never>?
+    private var restartTask: Task<Void, Never>?
+    private var observers: [NSObjectProtocol] = []
     // A previous task can still deliver results after a new capture starts.
     private(set) var generation = 0
 
     /// How long transcript must stay unchanged before treating speech as finished.
     private let silenceTimeout: TimeInterval = 2.0
 
+    init() {
+        // The desk listens all day. Calls, Siri, new headphones and a restarted audio
+        // system all end a session without a word.
+        let center = NotificationCenter.default
+        func watch(_ name: Notification.Name, _ act: @escaping @MainActor (SpeechRecognizer, Notification) -> Void) {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated { if let self { act(self, note) } }
+            })
+        }
+        watch(AVAudioSession.interruptionNotification) { me, note in
+            let began = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
+            me.retry = ListeningRetry()
+            guard began else { return me.recover() }
+            me.tearDownRecognitionSession(resetAudioSession: false)
+            // iOS doesn't always say when it is over.
+            me.scheduleRestart(after: 20)
+        }
+        watch(AVAudioSession.mediaServicesWereResetNotification) { me, _ in me.retry = ListeningRetry(); me.recover() }
+        watch(.AVAudioEngineConfigurationChange) { me, note in
+            if let engine = note.object as? AVAudioEngine, engine === me.audioEngine { me.recover() }
+        }
+    }
+
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
     /// Start continuous listening (restarts after each utterance / timeout).
-    func startListening() throws {
+    func startListening() {
         shouldKeepListening = true
-        try beginRecognitionSession()
+        isPaused = false
+        retry = ListeningRetry()
+        if error != nil { error = nil }
+        attempt()
+    }
+
+    /// Starts over if it should be listening. Safe to call at any time.
+    func recover() {
+        guard shouldKeepListening, !isPaused else { return }
+        tearDownRecognitionSession(resetAudioSession: false)
+        scheduleRestart()
+    }
+
+    /// The app left the screen. iOS stops the microphone anyway.
+    func suspend() {
+        isSuspended = true
+        restartTask?.cancel()
+        tearDownRecognitionSession(resetAudioSession: true)
+    }
+
+    private func attempt() {
+        restartTask?.cancel()
+        guard !isSuspended else { return }
+        willStart()
+        do {
+            try beginRecognitionSession()
+            guard error != nil else { return }
+            // Starting isn't hearing yet.
+            let started = generation
+            healthTask?.cancel()
+            healthTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled, let self, self.isListening, self.generation == started else { return }
+                self.error = nil
+            }
+        } catch {
+            retry.failed()
+            if retry.isPersistent { self.error = "I can't hear right now. I'll keep trying." }
+            scheduleRestart()
+        }
     }
 
     /// Stop listening entirely
     func stopListening() {
         shouldKeepListening = false
+        isPaused = false
+        restartTask?.cancel()
+        error = nil
         tearDownRecognitionSession(resetAudioSession: true)
     }
 
     /// Pause without tearing down the "should keep listening" intent (used while speaking).
     func pauseListening() {
+        isPaused = true
+        restartTask?.cancel()
         tearDownRecognitionSession(resetAudioSession: false)
     }
 
-    /// Resume after pause, if continuous mode is still desired.
-    func resumeListening() throws {
-        guard shouldKeepListening, !isListening else { return }
-        try beginRecognitionSession()
+    /// Resume after a pause.
+    func resumeListening() {
+        isPaused = false
+        shouldKeepListening = true
+        guard !isListening else { return }
+        attempt()
     }
 
     // MARK: - Private
 
     private func beginRecognitionSession() throws {
         guard let speechRecognizer = speechRecognizer, speechRecognizer.isAvailable else {
-            error = "Speech recognizer not available"
             throw SpeechError.notAvailable
         }
 
         tearDownRecognitionSession(resetAudioSession: false)
         transcript = ""
         lastTranscript = ""
-        error = nil
+        isPaused = false
 
         let audioSession = AVAudioSession.sharedInstance()
         try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
@@ -85,6 +166,7 @@ class SpeechRecognizer: ObservableObject {
         #endif
 
         let capture = generation
+        let began = Date()
 
         recognitionTask = speechRecognizer.recognitionTask(with: recognitionRequest) { [weak self] result, error in
             Task { @MainActor in
@@ -93,11 +175,16 @@ class SpeechRecognizer: ObservableObject {
                 if let result = result {
                     let text = result.bestTranscription.formattedString
                     self.transcript = text
+                    self.retry = ListeningRetry()
+                    if self.error != nil { self.error = nil }
                     self.handleTranscriptUpdate(text, isFinal: result.isFinal)
                 }
 
                 // Even a no-speech error ends the current recognition task.
                 if self.generation == capture, error != nil || result?.isFinal == true {
+                    // Silence ends a session after a while. Ending at once means something is wrong.
+                    if result == nil, Date().timeIntervalSince(began) < 2 { self.retry.failed() } else { self.retry = ListeningRetry() }
+                    if self.retry.isPersistent { self.error = "I can't hear right now. I'll keep trying." }
                     self.scheduleRestart()
                 }
             }
@@ -159,24 +246,19 @@ class SpeechRecognizer: ObservableObject {
 
         // Stop this recognition session; the view model pauses for API/TTS
         // and resumes listening when ready for the next sentence.
+        isPaused = true
         tearDownRecognitionSession(resetAudioSession: false)
         utteranceCompleted.send(trimmed)
     }
 
-    private func scheduleRestart() {
-        guard shouldKeepListening else { return }
+    private func scheduleRestart(after seconds: TimeInterval? = nil) {
+        guard shouldKeepListening, !isPaused else { return }
         tearDownRecognitionSession(resetAudioSession: false)
-
-        let restart = generation
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1))
-            guard self.shouldKeepListening, self.generation == restart else { return }
-            do {
-                try self.beginRecognitionSession()
-            } catch {
-                self.error = error.localizedDescription
-                self.isListening = false
-            }
+        restartTask?.cancel()
+        restartTask = Task { [weak self, delay = seconds ?? retry.delay] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, self.shouldKeepListening, !self.isPaused, !self.isListening else { return }
+            self.attempt()
         }
     }
 
