@@ -209,14 +209,17 @@ clock.clear()
 precondition(clock.deadlines.isEmpty)
 
 // The real client and tool loop against scripted replies that enforce each model's rules.
-func run(_ script: String, _ question: String, _ mode: AnswerMode = .standard, place: Bool = false) async throws -> (text: String, shown: String) {
+func run(_ script: String, _ question: String, _ mode: AnswerMode = .standard, place: Bool = false,
+         abilities: Abilities? = nil, allow: @escaping (BrainApproval) -> Bool = { _ in false }) async throws -> (text: String, shown: String) {
     let fixture = ServiceFixture(name: script)
     await fixture.release()
     let brain = ClaudeBrain(client: ClaudeAPIClient(fixture: fixture), search: WebSearchService(fixture: fixture))
     var shown = ""
-    for try await event in brain.respond(to: BrainRequest(text: question, mode: mode, placeRequest: place)).events {
+    let turn = brain.respond(to: BrainRequest(text: question, mode: mode, placeRequest: place, abilities: abilities))
+    for try await event in turn.events {
         switch event {
         case .text(let piece): shown += piece
+        case .approval(let request): turn.decide(request.id, allow(request))
         case .done(let reply): return (reply.text, shown)
         default: continue
         }
@@ -234,3 +237,132 @@ for mode in [AnswerMode.standard, .deeper] {
 }
 let tired = try await run("tired", "Is it clear in Helsinki?", .deeper)
 precondition(tired.text == "I couldn't get a second opinion. Clear skies." && !tired.shown.contains("SECRET"))
+
+// Plain commands, parsed at 14:00 on a Thursday.
+let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 14))!
+for (text, expected) in [
+    ("What time is it?", AbilityCommand.time), ("what's the date today", .date), ("Good morning!", .brief), ("Give me my briefing", .brief),
+    ("What's the weather like?", .weather(place: nil, tomorrow: false)), ("What's the weather in Turku tomorrow?", .weather(place: "Turku", tomorrow: true)),
+    ("Will it rain tomorrow?", .weather(place: nil, tomorrow: true)), ("Do I need an umbrella?", .weather(place: nil, tomorrow: false)),
+    ("What's on my calendar tomorrow?", .events(tomorrow: true)), ("What are my reminders?", .reminders),
+    ("Add milk, eggs and rye bread to my shopping list", .listAdd("shopping", ["milk", "eggs", "rye bread"])),
+    ("Add call the bank to my list", .listAdd("to-do", ["call the bank"])), ("What's on the shopping list?", .listRead("shopping")),
+    ("Remove milk from the shopping list", .listRemove("shopping", ["milk"])), ("Clear my shopping list", .listClear("shopping")),
+    ("Remember that I'm allergic to nuts", .remember("I'm allergic to nuts")), ("What do you know about me?", .recall),
+    ("Forget that I'm allergic to nuts", .forget("I'm allergic to nuts")), ("Run the good night shortcut", .shortcut("good night")),
+    ("Remind me to call Mum in 20 minutes", .remind("call Mum", noon.addingTimeInterval(1200))), ("Remind me to water the plants", .remind("water the plants", nil))
+] { precondition(AbilityCommand(text, now: noon) == expected, "\(text) → \(String(describing: AbilityCommand(text, now: noon)))") }
+for text in ["What's the weather going to do to my tomatoes?", "Remember when we talked about pens?", "Forget it", "What time is it in Tokyo?",
+             "Add two minutes to pasta", "Is my list too long for one trip?", "Forget my desk location", "Compare weather stations"] {
+    precondition(AbilityCommand(text, now: noon) == nil, text)
+}
+// What was said, what remains, and days, hour and minute from Thursday 24 December, 14:00. Nil goes to a brain.
+let whens: [(String, String?, Int, Int, Int)] = [
+    ("to call Aino tomorrow at nine", "call Aino", 1, 9, 0), ("tomorrow at nine to call Aino", "call Aino", 1, 9, 0), ("in the morning to call Aino", "call Aino", 1, 9, 0),
+    ("to take the bread out at half past four", "take the bread out", 0, 16, 30), ("to leave tomorrow at quarter to eight in the morning", "leave", 1, 7, 45),
+    ("to call Mum tomorrow at 17:15", "call Mum", 1, 17, 15), ("to call Mum at 5", "call Mum", 0, 17, 0), ("to call Mum tomorrow at 9 p.m.", "call Mum", 1, 21, 0),
+    ("to stretch at 9", "stretch", 0, 21, 0), ("to stretch at 9 am", "stretch", 1, 9, 0), ("to eat at 13:00", "eat", 1, 13, 0), ("to eat at noon", "eat", 1, 12, 0),
+    ("to sleep at midnight", "sleep", 1, 0, 0), ("to watch the news tonight at 8", "watch the news", 0, 20, 0), ("to leave at nine twenty", "leave", 0, 21, 20),
+    ("to leave at five past nine", "leave", 0, 21, 5), ("to leave at ten to nine", "leave", 0, 20, 50), ("to leave at ten to one", "leave", 1, 12, 50),
+    ("to call in twenty five minutes", "call", 0, 14, 25), ("to call in forty-five minutes", "call", 0, 14, 45), ("to call in 20 min", "call", 0, 14, 20),
+    ("to call in an hour and a half", "call", 0, 15, 30), ("to call in half an hour", "call", 0, 14, 30), ("to call in 1.5 hours", "call", 0, 15, 30),
+    ("to call in one and a half hours", "call", 0, 15, 30), ("to call in 2 hours and 30 minutes", "call", 0, 16, 30), ("to call in two days at 9", "call", 2, 9, 0),
+    ("to look at two houses on Friday", "look at two houses", 1, 9, 0), ("on Thursday to rest", "rest", 7, 9, 0), ("to buy milk on Monday evening at six", "buy milk", 4, 18, 0),
+    ("to call every day at nine", nil, 0, 0, 0), ("to call next week", nil, 0, 0, 0), ("to pay rent on the 5th", nil, 0, 0, 0), ("to call in a couple of hours", nil, 0, 0, 0),
+    ("to call Mum 5 pm tomorrow", "call Mum", 1, 17, 0), ("to call Mum at a quarter to eight tomorrow", "call Mum", 1, 7, 45), ("to call Mum at twenty five past four", "call Mum", 0, 16, 25),
+    ("to call Mum at a quarter past 7", "call Mum", 0, 19, 15), ("to call this evening at 8", "call", 0, 20, 0), ("to turn the heating on tomorrow at 7", "turn the heating on", 1, 7, 0),
+    ("to call Mum around 5 tomorrow", nil, 0, 0, 0), ("to call Mum the day after tomorrow", nil, 0, 0, 0), ("to call Mum a week from Friday", nil, 0, 0, 0), ("to call Mum a week on Friday", nil, 0, 0, 0),
+    ("to call Mum January 5 at 3 pm", nil, 0, 0, 0), ("to call Mum on 5 January at 3 pm", nil, 0, 0, 0), ("to call Mum on Christmas day at 9", nil, 0, 0, 0), ("to call Mum in January at 9", nil, 0, 0, 0),
+    ("to call Mum at 5 and at 6", nil, 0, 0, 0), ("to call Mum at five oh five", nil, 0, 0, 0), ("to call Mum in 90 seconds", nil, 0, 0, 0), ("to call Mum at 5 sharp", nil, 0, 0, 0),
+    ("to call Mum two days from now", nil, 0, 0, 0), ("to call Mum by Friday", nil, 0, 0, 0), ("to book a table for tomorrow at 7", nil, 0, 0, 0), ("to finish the report due Friday", nil, 0, 0, 0),
+    ("to call Mum next Thursday at 3", nil, 0, 0, 0), ("to call Mum next Friday", nil, 0, 0, 0), ("to rest this morning", nil, 0, 0, 0),
+    ("to call today at 9 am", nil, 0, 0, 0), ("to pack this weekend", nil, 0, 0, 0), ("to pay on December 1", nil, 0, 0, 0)
+]
+for (text, what, day, hour, minute) in whens {
+    let got = SpokenTime.split(text, now: noon)
+    guard let what else { precondition(got == nil, "\(text) → \(got!)"); continue }
+    let want = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Calendar.current.date(byAdding: .day, value: day, to: noon)!)!
+    precondition(got?.0 == what && got?.1 == want, "\(text) → \(String(describing: got)), wanted \(want)")
+}
+let late = noon.addingTimeInterval(9.5 * 3600) // 23:30
+precondition(SpokenTime.split("to run at 21", now: late)?.1 == noon.addingTimeInterval(31 * 3600) && SpokenTime.split("to run tonight at 8", now: late) == nil)
+let dusk = noon.addingTimeInterval(9.75 * 3600), early = noon.addingTimeInterval(10.2 * 3600) // 23:45 and 00:12
+precondition(SpokenTime.split("to call at 1", now: dusk) == nil && SpokenTime.split("to call at 12:15", now: dusk) == nil && SpokenTime.split("to call this evening at 8", now: late) == nil)
+precondition(SpokenTime.split("to call tonight at 1", now: early)?.1 == noon.addingTimeInterval(11 * 3600))
+precondition(Persona.isFarewell("That's it.") && !Persona.isFarewell("That's it?"))
+for text in ["Remind me what the capital of France is", "Can you remind me what we talked about", "Remember who won the match", "Forget what I said", "Forget this",
+             "What's the weather in Helsinki on Friday", "What's the weather in Paris in July", "Write five baby names in a list", "Do you know the shortcut",
+             "What's the weather in Helsinki this weekend"] { precondition(AbilityCommand(text, now: noon) == nil, text) }
+precondition(AbilityCommand("What's the weather in Turku tomorrow morning") == .weather(place: "Turku", tomorrow: true))
+precondition(AbilityCommand("Check milk off my shopping list") == .listRemove("shopping", ["milk"]) && AbilityCommand("Take milk and eggs off of my shopping list") == .listRemove("shopping", ["milk", "eggs"]))
+precondition(AbilityCommand("When is my next meeting?") == .nextEvent)
+
+let sample = SampleAgenda()
+let abilities = Abilities(keepsakes: Keepsakes(folder: nil), agenda: sample)
+abilities.weather = .sample
+var asked: [BrainApproval] = []
+func say(_ command: AbilityCommand, _ allow: Bool = true) async -> String { await abilities.perform(command) { asked.append($0); return allow } }
+func expect(_ got: String, _ want: String) { precondition(got == want, "“\(got)” is not “\(want)”") }
+expect(await say(.weather(place: nil, tomorrow: false)), "Which town? Try “what's the weather in Helsinki?”")
+let forecast = await say(.weather(place: "Helsinki", tomorrow: false))
+precondition(forecast.hasPrefix("Helsinki: snow, ") && forecast.hasSuffix("80 percent chance of snow."), forecast)
+precondition(asked.isEmpty)
+// Explained first. A no never reaches iOS.
+expect(await say(.events(tomorrow: true), false), "Okay, your calendar stays yours.")
+precondition(sample.access(.calendar) == .unasked && asked.count == 1)
+let dentist = await say(.events(tomorrow: true))
+precondition(dentist.hasPrefix("Tomorrow: Dentist at "), dentist)
+_ = await say(.reminders)
+expect(await say(.remind("call my mum", nil), false), "Okay, no reminder.")
+precondition(sample.added.isEmpty && asked.last?.title == "Remind you: call your mum?")
+expect(await say(.remind("call my mum", nil)), "Added to your reminders, no time set: call your mum.")
+precondition(sample.added.map(\.title) == ["call my mum"])
+expect(await say(.listAdd("shopping", ["milk", "eggs"])), "Added milk and eggs to your shopping list.")
+expect(await say(.listAdd("shopping", ["Milk"])), "Milk is already on your shopping list.")
+expect(await say(.listRemove("shopping", ["MILK"])), "Milk is off your shopping list.")
+expect(await say(.listRead("shopping")), "On your shopping list: eggs.")
+expect(await say(.remember("I'm allergic to nuts")), "Got it. I'll remember that you're allergic to nuts.")
+expect(await say(.forget("everything")), "That one takes a tap. Open Settings, then Memory and lists.")
+expect(await say(.forget("the moon landing")), "I had nothing like that.")
+expect(await say(.shortcut("Lights off")), "Shortcuts run from the desk.")
+precondition(!abilities.catalog.contains { $0.name == "run_shortcut" } && abilities.context.contains("allergic to nuts"))
+abilities.isDesk = { true }
+abilities.now = { noon }
+precondition(abilities.context.contains("14:00 (24-hour"))
+_ = await say(.shortcut("Lights & music?x=1"), false)
+precondition(abilities.pending == nil)
+_ = await say(.shortcut("Lights & music?x=1"))
+let hop = URLComponents(url: abilities.pending!, resolvingAgainstBaseURL: false)!
+precondition(hop.scheme == "shortcuts" && hop.queryItems?.first?.value == "Lights & music?x=1")
+let brief = await abilities.briefing()
+precondition(brief.contains("Call Aino") && brief.contains("2 reminders") && !brief.contains("Helsinki"), brief)
+
+// The same abilities through a brain. A decline reaches it as a no, and nothing was changed.
+var titles: [String] = []
+let listed = try await run("list", "Put milk on my list and remind me", abilities: abilities) { titles.append($0.title); return false }
+precondition(listed.text.contains("milk and rye bread") && titles == ["Remind you: buy milk?"] && sample.added.count == 1, listed.text)
+// A web page can't write to memory by itself.
+let poisoned = try await run("poison", "Find a shop", abilities: abilities) { titles.append($0.title); return false }
+precondition(poisoned.text == "The user said no." && titles.last == "Remember this about you?" && abilities.keepsakes.memories.items.count == 1)
+
+precondition(Persona.isFarewell("Thanks!") && Persona.isFarewell("That’s all, thanks.") && !Persona.isFarewell("Thanks to whom?"))
+precondition(Persona.isRegret("I can't find that.") && Persona.isRegret("Sorry, no."))
+
+var retry = ListeningRetry()
+var waits: [Double] = []
+for _ in 0..<12 { waits.append(retry.delay); retry.failed() }
+precondition(Array(waits.prefix(4)) == [1, 2, 4, 8] && waits.max() == 60 && retry.isPersistent)
+
+let shelf = Keepsakes(folder: nil)
+_ = shelf.add(["toilet paper", "rye bread", "white bread", "steak"], to: "shopping")
+precondition(shelf.remove(["oil"], from: "shopping").hasPrefix("I don't see") && shelf.remove(["tea"], from: "shopping").hasPrefix("I don't see"))
+precondition(shelf.remove(["bread"], from: "shopping") == "Which one: rye bread or white bread?")
+precondition(shelf.remove(["steak", "rye bread"], from: "shopping") == "Steak and rye bread are off your shopping list.")
+let private1 = Chat(title: "", messages: [.init(author: .user, text: "What's on my calendar?"), .init(author: .assistant, text: "Dentist", staysHere: true)])
+precondition(!private1.history.messages.description.contains("Dentist"))
+let attic = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+try FileManager.default.createDirectory(at: attic, withIntermediateDirectories: true)
+try Data("{broken".utf8).write(to: attic.appending(path: "memories.json"))
+Keepsakes(folder: attic).clear()
+precondition(try! FileManager.default.contentsOfDirectory(atPath: attic.path).isEmpty)
+try FileManager.default.removeItem(at: attic)

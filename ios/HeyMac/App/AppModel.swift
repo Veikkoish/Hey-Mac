@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     let link: PeerLink
     let chats: Saved<Chat>
     let inbox: Saved<InboxItem>
+    let keepsakes: Keepsakes
+    let abilities: Abilities
 
     @Published var tab = Tab.chats
     /// A code that arrived as a link. Nothing connects before the user agrees.
@@ -34,6 +36,8 @@ final class AppModel: ObservableObject {
             link = PeerLink(vault: settings.vault, name: settings.deskName)
             chats = Saved("chats", folder: nil)
             inbox = Saved("inbox", folder: nil)
+            keepsakes = Keepsakes(folder: nil)
+            abilities = Abilities(keepsakes: keepsakes, agenda: SampleAgenda())
             return
         }
         #endif
@@ -50,6 +54,17 @@ final class AppModel: ObservableObject {
         let folder = URL.applicationSupportDirectory
         chats = Saved("chats", folder: folder)
         inbox = Saved("inbox", folder: folder)
+        keepsakes = Keepsakes(folder: folder)
+        var agenda: any Agenda = SystemAgenda()
+        #if DEBUG
+        if Launch.has("brain") { agenda = SampleAgenda() }
+        #endif
+        abilities = Abilities(keepsakes: keepsakes, agenda: agenda)
+        abilities.isDesk = { [settings] in settings.role == .desk }
+        abilities.area = { [settings] in settings.deskArea }
+        #if DEBUG
+        if Launch.has("brain") { abilities.weather = .sample }
+        #endif
         link = PeerLink(vault: settings.vault, name: settings.role == .desk ? settings.deskName : UIDevice.current.name)
         link.received = { [weak self] in self?.receive($0) ?? false }
         returnKeyAfterPairing()
@@ -114,6 +129,10 @@ final class AppModel: ObservableObject {
 
     func open(_ url: URL) {
         guard url.scheme?.lowercased() == Brand.scheme else { return }
+        if url.host() == "shortcut" { // Shortcuts is done and hands the screen back.
+            if url.path() == "/error" { abilities.shortcutFailed() }
+            return
+        }
         guard let offer = PairingOffer(url) else { badLink = true; return }
         guard settings.role != .desk else { wrongRoleLink = true; return }
         if settings.role == nil { choose(.companion) }
@@ -148,6 +167,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.unregisterForRemoteNotifications()
         link.endedBy = nil
         link.name = role == .desk ? settings.deskName : UIDevice.current.name
+        abilities.pending = nil
         keyAnswer = nil
         offer = nil
         settings.isSetUp = false
@@ -164,8 +184,9 @@ final class AppModel: ObservableObject {
         NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        chats.items = []
-        inbox.items = []
+        chats.erase()
+        inbox.erase()
+        keepsakes.clear()
         keyAnswer = nil
         offer = nil
         tab = .chats
@@ -181,6 +202,12 @@ final class AppModel: ObservableObject {
             settings.erase()
             chats.items = []
             inbox.items = []
+            keepsakes.clear()
+        }
+        if Launch.has("memories") {
+            _ = keepsakes.remember("I'm allergic to nuts")
+            _ = keepsakes.remember("my sister is called Aino")
+            _ = keepsakes.add(["milk", "rye bread", "coffee"], to: "shopping")
         }
         for (name, service) in [("HEYMAC_CLAUDE_KEY", AppSettings.Service.claude), ("HEYMAC_TAVILY_KEY", .tavily), ("HEYMAC_OPENAI_KEY", .openai)] {
             if let key = Launch.environment[name], !key.isEmpty { settings.setKey(service, key) }

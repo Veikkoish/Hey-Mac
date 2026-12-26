@@ -22,6 +22,8 @@ nonisolated struct BrainRequest: Sendable {
     var placeRequest = false
     /// The desk can pass results to a paired phone.
     var canDeliver = false
+    /// What this iPhone can do. A remote agent may offer the same tools.
+    var abilities: Abilities?
 }
 
 /// One answer in progress. Events end with `done` or a `BrainError`.
@@ -53,6 +55,23 @@ nonisolated struct BrainApproval: Sendable, Identifiable, Equatable {
     var id = UUID()
     let title: String
     var detail = ""
+    var yes = "Allow once"
+    var no = "Don't allow"
+}
+
+/// Holds a turn until the user has decided. Closing counts as no.
+actor Gate {
+    private var answers: [UUID: Bool] = [:]
+    private var isClosed = false
+    func open(_ id: UUID, _ allow: Bool) { answers[id] = allow }
+    func close() { isClosed = true }
+    func wait(_ id: UUID) async -> Bool {
+        while !Task.isCancelled, !isClosed {
+            if let answer = answers[id] { return answer }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        return false
+    }
 }
 
 nonisolated struct BrainReply: Sendable {

@@ -8,6 +8,10 @@ nonisolated struct ChatMessage: Codable, Identifiable, Equatable, Sendable {
     var text: String
     var links: [DeskItem.Link] = []
     var date = Date()
+    /// Read from this iPhone's calendar or reminders. Shown here, never sent along with later questions.
+    var staysHere: Bool?
+    var forHistory: String { staysHere == true ? Self.kept : text }
+    static let kept = "(Answered on this iPhone.)"
 }
 
 nonisolated struct Chat: Codable, Identifiable, Equatable, Sendable {
@@ -31,7 +35,7 @@ nonisolated struct Chat: Codable, Identifiable, Equatable, Sendable {
             switch message.author {
             case .user: question = message.text
             case .assistant:
-                if let asked = question { conversation.record(asked, reply: message.text, result: nil) }
+                if let asked = question { conversation.record(asked, reply: message.forHistory, result: nil) }
                 question = nil
             }
         }
@@ -55,6 +59,12 @@ final class Saved<Item: Codable & Identifiable & Equatable>: ObservableObject {
             // Keep what can't be read instead of overwriting it with the next save.
             try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("damaged"))
         }
+    }
+
+    /// Leaves nothing behind, not even a copy that couldn't be read.
+    func erase() {
+        items = []
+        save()
     }
 
     func save() {

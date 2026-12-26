@@ -11,7 +11,7 @@ struct ClaudePage: View {
             Section {
                 Toggle("Send questions to Claude", isOn: $settings.allowsClaude).accessibilityIdentifier("allow-claude")
             } footer: { Group {
-                Text("Your questions, recent messages in the chat and search results go to Anthropic. Turn this off to stop.")
+                Text("Your questions, recent messages in the chat and search results go to Anthropic, along with what you asked it to remember and anything it looks up for the answer, such as calendar events. Turn this off to stop.")
             }.foregroundStyle(Color.quiet) }
             Section {
                 if settings.services.contains(.claude) && !replacing {
@@ -94,6 +94,58 @@ struct VoicePage: View {
             }
         }
         .accessibilityAddTraits(settings.localVoice == id ? .isSelected : [])
+    }
+}
+
+/// Everything the user asked to keep, each with a way to remove it.
+struct MemoryPage: View {
+    let keepsakes: Keepsakes
+    @ObservedObject private var memories: Saved<Memory>
+    @ObservedObject private var lists: Saved<KeptList>
+    @State private var confirming = false
+
+    init(keepsakes: Keepsakes) {
+        self.keepsakes = keepsakes
+        memories = keepsakes.memories
+        lists = keepsakes.lists
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if memories.items.isEmpty { Text("Nothing yet").foregroundStyle(Color.quiet) }
+                ForEach(memories.items) { memory in
+                    row(memory.text) { memories.items.removeAll { $0.id == memory.id } }
+                }
+            } header: { Text("Remembered") } footer: { Group {
+                Text("Say “remember that I'm allergic to nuts”. Only what you ask for is kept, on this iPhone. It goes to Claude with your questions.")
+            }.foregroundStyle(Color.quiet) }
+            ForEach(lists.items.sorted { $0.name < $1.name }) { list in
+                Section("\(list.name) list") {
+                    ForEach(list.items, id: \.self) { item in row(item) { _ = keepsakes.remove([item], from: list.name) } }
+                }
+            }
+            if lists.items.isEmpty {
+                Section("Lists") { Text("Say “add milk to my shopping list”.").foregroundStyle(Color.quiet) }
+            }
+            if !memories.items.isEmpty || !lists.items.isEmpty {
+                Section { Button("Forget everything", role: .destructive) { confirming = true }.accessibilityIdentifier("forget-everything") }
+            }
+        }
+        .navigationTitle("Memory and lists").navigationBarTitleDisplayMode(.inline)
+        .alert("Forget everything here?", isPresented: $confirming) {
+            Button("Forget", role: .destructive) { keepsakes.clear() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Memories and lists on this iPhone are deleted. This can't be undone.") }
+    }
+
+    private func row(_ text: String, remove: @escaping () -> Void) -> some View {
+        HStack {
+            Text(text)
+            Spacer()
+            Button("Delete \(text)", systemImage: "trash", role: .destructive, action: remove)
+                .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44)
+        }
     }
 }
 
@@ -225,6 +277,7 @@ struct DeletePage: View {
         Form {
             Section("Deleted from this iPhone") {
                 Text("API keys")
+                Text("What it remembers, and your lists")
                 if settings.role == .companion {
                     Text("\(app.chats.items.count) chats, \(app.inbox.items.count) items from your desk")
                 } else { Text("Timers and the saved area") }

@@ -212,8 +212,8 @@ struct ChatView: View {
             Text(request.title).font(.headline)
             if !request.detail.isEmpty { Text(request.detail) }
             HStack(spacing: 12) {
-                Button("Don't allow") { session.decide(false) }.buttonStyle(QuietButton()).accessibilityIdentifier("decline")
-                Button("Allow once") { session.decide(true) }.buttonStyle(MainButton()).accessibilityIdentifier("allow-once")
+                Button(request.no) { session.decide(false) }.buttonStyle(QuietButton()).accessibilityIdentifier("decline")
+                Button(request.yes) { session.decide(true) }.buttonStyle(MainButton()).accessibilityIdentifier("allow-once")
             }
         }
     }
@@ -222,7 +222,7 @@ struct ChatView: View {
         let setUp = problem == .notSetUp || problem == .noConsent, hasKey = settings.services.contains(.claude)
         return Card(tint: setUp ? Color.brand.opacity(0.12) : Color.red.opacity(0.12)) {
             Text(setUp ? (hasKey ? "Turn on Claude to answer this" : "Connect Claude to answer this") : problem == .offline ? "You're offline" : problem.message).font(.headline).accessibilityIdentifier("problem")
-            if setUp { Text(hasKey ? "Sending questions to Claude is turned off." : "Finding places works without it. Everything else needs your own API key.") }
+            if setUp { Text(hasKey ? "Sending questions to Claude is turned off." : "Places, weather, lists and reminders work without it. Everything else needs your own API key.") }
             if problem == .offline { Text("Your question is saved.") }
             switch problem.fix {
             case .setUp: Button(hasKey ? "Turn on Claude" : "Connect Claude") { fixingKey = true }.buttonStyle(MainButton())

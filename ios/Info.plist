@@ -45,6 +45,10 @@
 	<string>Listen for “Hey Mac” and your questions while the app is open.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turn what you say after “Hey Mac” into text.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Tell you what is on your calendar when you ask. Hey Mac never changes it.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Read your reminders to you, and add one when you ask and confirm it.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

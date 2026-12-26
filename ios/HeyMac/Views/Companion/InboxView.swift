@@ -114,6 +114,7 @@ struct CompanionSettings: View {
                 Section("Assistant") {
                     NavigationLink { ClaudePage() } label: { LabeledContent("Claude", value: settings.claudeReady ? "Connected" : settings.services.contains(.claude) ? "Off" : "No key") }
                     NavigationLink { ServicePage(service: .tavily) } label: { LabeledContent("Web search", value: settings.services.contains(.tavily) ? "On" : "Off") }
+                    NavigationLink("Memory and lists") { MemoryPage(keepsakes: app.keepsakes) }
                 }
                 Section("Desk") {
                     if let peer = link.peer {

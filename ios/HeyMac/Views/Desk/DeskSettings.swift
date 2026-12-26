@@ -1,11 +1,12 @@
 import SwiftUI
 
 struct DeskSettings: View {
-    enum Page: Hashable { case claude, search, voice, layout, area, pairing, phone, relay, privacy, role, about, delete }
+    enum Page: Hashable { case claude, search, voice, memory, layout, area, pairing, phone, relay, privacy, role, about, delete }
     let close: () -> Void
     @State private var path: [Page]
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var link: PeerLink
+    @EnvironmentObject private var app: AppModel
 
     init(start: Page?, close: @escaping () -> Void) {
         self.close = close
@@ -22,6 +23,7 @@ struct DeskSettings: View {
                     row("Claude", settings.claudeReady ? "Connected" : settings.services.contains(.claude) ? "Off" : "No key", .claude)
                     row("Web search", settings.services.contains(.tavily) ? "On" : "Off", .search)
                     row("Voice", settings.services.contains(.openai) ? "OpenAI" : "On this iPhone", .voice)
+                    row("Memory and lists", "", .memory)
                 }
                 Section("Everyday iPhone") {
                     if let peer = link.peer { row(peer.name, link.advice(.desk) == nil ? "Paired" : link.label(.desk), .phone) } else { row("Pair iPhone", "", .pairing) }
@@ -57,6 +59,7 @@ struct DeskSettings: View {
         case .claude: ClaudePage()
         case .search: ServicePage(service: .tavily)
         case .voice: VoicePage()
+        case .memory: MemoryPage(keepsakes: app.keepsakes)
         case .layout: LayoutPage()
         case .area: AreaPage()
         case .relay: RelayPage()

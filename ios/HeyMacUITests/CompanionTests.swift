@@ -131,6 +131,28 @@ final class CompanionTests: AppFlow {
         XCTAssertTrue(text("Still thinking").exists)
     }
 
+    func testEverydayRequestsWithoutAKey() {
+        launch("fresh,companion,noconsent")
+        ask("What's the weather in Helsinki?")
+        see(text("Helsinki: snow"))
+        ask("Remind me to call Aino")
+        see(text("Let me use your reminders?"))
+        shot("Chat permission explained")
+        tap("Continue")
+        see(text("Remind you: call Aino?"))
+        see(text("No time set."))
+        tap("Add it")
+        see(text("no time set: call Aino."))
+        ask("Remember that I'm allergic to nuts")
+        see(text("you're allergic to nuts"))
+        shot("Chat everyday")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tap(app.tabBars.buttons["Settings"])
+        tap(text("Memory and lists"))
+        see(text("I'm allergic to nuts"))
+        shot("Memory")
+    }
+
     func testErrorsKeepTheQuestion() {
         launch("fresh,companion")
         for (question, title, name) in [("Am I offline", "You're offline", "Chat offline"), ("bad key", "rejected the key", "Chat key rejected"),

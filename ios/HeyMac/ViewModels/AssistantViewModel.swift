@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import CoreLocation
 import SwiftUI
+import UIKit
 
 /// Main view model orchestrating speech recognition, Claude API, and TTS
 @MainActor
@@ -31,6 +32,7 @@ class AssistantViewModel: ObservableObject {
     let speechSynthesizer: SpeechSynthesizer
     let settings: AppSettings
     let link: PeerLink
+    private let abilities: Abilities
     private var conversation = Conversation()
     private let timers: NamedTimers
     @Published private(set) var countdowns: [String: Date] = [:]
@@ -307,7 +309,8 @@ class AssistantViewModel: ObservableObject {
     }
     #endif
 
-    init(settings: AppSettings, link: PeerLink) {
+    init(settings: AppSettings, link: PeerLink, abilities: Abilities) {
+        self.abilities = abilities
         self.settings = settings
         self.link = link
         speechSynthesizer = SpeechSynthesizer(settings: settings)
@@ -325,6 +328,17 @@ class AssistantViewModel: ObservableObject {
         timers = NamedTimers(defaults: settings.defaults, alerts: TimerNotifications())
         watchTimers()
         setupBindings()
+        abilities.timers = { [weak self] in
+            guard let next = self?.countdowns.min(by: { $0.value < $1.value }) else { return nil }
+            let minutes = max(1, Int((next.value.timeIntervalSinceNow / 60).rounded()))
+            return "\(next.key == "timer" ? "Your timer" : next.key.capitalized) has \(minutes) \(minutes == 1 ? "minute" : "minutes") left."
+        }
+        abilities.shortcutFailed = { [weak self] in Task { @MainActor in
+            // Listening starts again on the way back and clears older messages.
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !self.isProcessingUtterance, !self.isShutDown else { return }
+            self.error = "That shortcut didn't run. Check its name in Shortcuts."
+        } }
         speechRecognizer.willStart = { [weak self] in
             // A “Hey Mac” cut off by a call leaves no wide eyes behind.
             guard let self, !self.isSessionActive, !self.isProcessingUtterance, self.expression == .listening else { return }
@@ -567,6 +581,8 @@ class AssistantViewModel: ObservableObject {
 
         // Barge-in: user talks over the assistant → stop speaking immediately.
         if state == .speaking, shouldAcceptBargeIn(trimmed) {
+            // “Stop” over “Running lights” means don't.
+            if DeskCommand.isNo(stripWakeWord(from: trimmed).1) { abilities.pending = nil }
             interruptSpeaking()
             return
         }
@@ -591,6 +607,7 @@ class AssistantViewModel: ObservableObject {
     }
 
     private func interruptSpeaking() {
+        openPending()
         // Invalidate the suspended playback continuation before accepting a new turn.
         invalidateTurn()
         bargeInEnabledAt = nil
@@ -658,6 +675,7 @@ class AssistantViewModel: ObservableObject {
         }
 
         guard !messageToSend.isEmpty else { return }
+        abilities.pending = nil
 
         if Self.isCancelCommand(messageToSend) {
             await cancelListening()
@@ -707,7 +725,36 @@ class AssistantViewModel: ObservableObject {
             if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
         }
+        #if DEBUG
+        let isPlain = scenario == nil
+        #else
+        let isPlain = true
+        #endif
+        if isPlain, request.mode == .standard, pendingPlace == nil, let command = AbilityCommand(messageToSend) {
+            await use(command, messageToSend)
+            return
+        }
         await route(request.question, mode: request.mode)
+    }
+
+    /// Answers from this iPhone, without a brain.
+    private func use(_ command: AbilityCommand, _ question: String) async {
+        let generation = turnGeneration
+        let gate = Gate()
+        turn = BrainTurn(events: AsyncThrowingStream { $0.finish() }, cancel: { Task { await gate.close() } },
+                         decide: { id, allow in Task { await gate.open(id, allow) } })
+        let reply = await abilities.perform(command) { [weak self] request in
+            guard let self, generation == self.turnGeneration else { return false }
+            await self.askApproval(request, generation: generation)
+            return await gate.wait(request.id)
+        }
+        guard generation == turnGeneration else { return }
+        turn = nil
+        clearApproval()
+        // Follow-ups may need to know what was asked. What was read here stays here.
+        conversation.record(question, reply: "(Answered on this iPhone.)", result: nil)
+        // Calendar and reminders aren't sent to a cloud voice either.
+        await processResponse(reply, local: command.readsAgenda)
     }
 
     private var areaLookup: AreaLookup?
@@ -872,8 +919,13 @@ class AssistantViewModel: ObservableObject {
         if delivery != nil || message.range(of: #"(?i)^(?:please )?(?:compare|find|research|look up|search)\b"#, options: .regularExpression) != nil {
             conversation.invalidateSelection()
         }
+        #if DEBUG
+        let usable = scenario == nil ? abilities : nil
+        #else
+        let usable: Abilities? = abilities
+        #endif
         let turn = brain.respond(to: BrainRequest(text: message, history: conversation, mode: mode,
-                                                  placeRequest: placeRequest, canDeliver: phone.isReady))
+                                                  placeRequest: placeRequest, canDeliver: phone.isReady, abilities: usable))
         self.turn = turn
         defer { if generation == turnGeneration { self.turn = nil; clearApproval() } }
 
@@ -976,6 +1028,7 @@ class AssistantViewModel: ObservableObject {
         await finishTurn(resumeListening: true)
         // Stays until the next question or the end of the conversation.
         if !isMuted, error != nil { show(.sorry) }
+        openPending()
     }
 
     func retry() async {
@@ -1043,6 +1096,16 @@ class AssistantViewModel: ObservableObject {
         // Drop any TTS-echo recognition so it can't fire a fake follow-up.
         speechRecognizer.pauseListening()
         await finishTurn(resumeListening: true)
+        openPending()
+    }
+
+    /// The user already said yes, so it runs even if the answer around it failed or was talked over.
+    private func openPending() {
+        guard let url = abilities.takePending() else { return }
+        #if DEBUG
+        if Launch.has("brain") { return }
+        #endif
+        Task { if await !UIApplication.shared.open(url) { error = "I couldn't open Shortcuts on this iPhone." } }
     }
 
     private func finishTurn(resumeListening: Bool) async {
@@ -1182,6 +1245,7 @@ class AssistantViewModel: ObservableObject {
         turnGeneration += 1
         turn?.cancel()
         turn = nil
+        abilities.pending = nil
         clearApproval()
     }
 

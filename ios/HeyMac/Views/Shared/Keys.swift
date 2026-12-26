@@ -135,7 +135,7 @@ struct Recipients: View {
     let role: PeerRole
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            row("Claude by Anthropic", "", "Your questions, recent messages in the chat and search results.")
+            row("Claude by Anthropic", "", "Your questions, recent messages in the chat and search results. Also what you asked it to remember, and your calendar, reminders or lists when a question needs them.")
             Divider()
             row("Tavily web search", "Optional", "Search terms. Asks you when you add a key.")
             if role == .desk {
@@ -146,6 +146,10 @@ struct Recipients: View {
             }
             Divider()
             row("Apple Maps", "", "The place and area you search for.")
+            Divider()
+            row("Open-Meteo weather", "", "The town you ask about, or your saved area.")
+            Divider()
+            row("Your shortcuts", "When you run one", "The name of the shortcut, to Apple's Shortcuts app. It does what you built it to do.")
             Divider()
             row("Your other iPhone", "When paired", "What one sends the other goes directly over your Wi-Fi, encrypted. If you set up a relay server, it passes the messages on and can't read them.")
         }

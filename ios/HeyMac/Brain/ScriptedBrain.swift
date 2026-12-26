@@ -60,17 +60,5 @@ final class ScriptedBrain: Brain {
         continuation.onTermination = { _ in work.cancel() }
         return BrainTurn(events: events, cancel: { work.cancel() }, decide: { id, allow in Task { await gate.open(id, allow) } })
     }
-
-    private actor Gate {
-        private var answers: [UUID: Bool] = [:]
-        func open(_ id: UUID, _ allow: Bool) { answers[id] = allow }
-        func wait(_ id: UUID) async -> Bool {
-            while !Task.isCancelled {
-                if let answer = answers[id] { return answer }
-                try? await Task.sleep(for: .milliseconds(30))
-            }
-            return false
-        }
-    }
 }
 #endif

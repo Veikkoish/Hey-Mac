@@ -13,14 +13,15 @@ final class ChatSession: ObservableObject {
 
     private let settings: AppSettings
     private let store: Saved<Chat>
+    private let abilities: Abilities
     private var turn: BrainTurn?
     private var work: Task<Void, Never>?
     /// Evidence for follow-ups. Only text and links are saved with the chat.
     private var memory: Conversation?
     private var pendingPlace: String?
 
-    init(id: UUID, settings: AppSettings, store: Saved<Chat>) {
-        (self.id, self.settings, self.store) = (id, settings, store)
+    init(id: UUID, settings: AppSettings, store: Saved<Chat>, abilities: Abilities) {
+        (self.id, self.settings, self.store, self.abilities) = (id, settings, store, abilities)
     }
 
     var chat: Chat? { store.items.first { $0.id == id } }
@@ -89,12 +90,24 @@ final class ChatSession: ObservableObject {
         }
     }
 
-    private func finish(_ question: String, _ text: String, _ result: Research?, links: [DeskItem.Link] = []) {
-        memory?.record(question, reply: text, result: result)
-        append(ChatMessage(author: .assistant, text: text, links: result?.links.map { .init(title: $0.title, url: $0.url) } ?? links))
+    private func finish(_ question: String, _ text: String, _ result: Research?, links: [DeskItem.Link] = [], staysHere: Bool = false) {
+        memory?.record(question, reply: staysHere ? ChatMessage.kept : text, result: result)
+        append(ChatMessage(author: .assistant, text: text, links: result?.links.map { .init(title: $0.title, url: $0.url) } ?? links, staysHere: staysHere ? true : nil))
     }
 
     private func answer(_ text: String) async {
+        if pendingPlace == nil, let command = AbilityCommand(text) {
+            let gate = Gate()
+            turn = BrainTurn(events: AsyncThrowingStream { $0.finish() }, cancel: { Task { await gate.close() } },
+                             decide: { id, allow in Task { await gate.open(id, allow) } })
+            let reply = await abilities.perform(command) { [weak self] request in
+                self?.approval = request
+                self?.status = "Waiting for you"
+                return await gate.wait(request.id)
+            }
+            if !Task.isCancelled { finish(text, reply, nil, staysHere: command.readsAgenda) }
+            return
+        }
         let request = AnswerMode.parse(text)
         var question = request.question
         if let base = pendingPlace, PlaceQuery(question) == nil, question.count <= 80, !question.contains("?") {
@@ -115,7 +128,7 @@ final class ChatSession: ObservableObject {
         }
         do {
             let turn = try brain.get().respond(to: BrainRequest(text: question, history: memory ?? Conversation(), style: .chat,
-                                                                mode: request.mode, placeRequest: isPlace))
+                                                                mode: request.mode, placeRequest: isPlace, abilities: abilities))
             self.turn = turn
             var links: [DeskItem.Link] = []
             for try await event in turn.events {
@@ -174,7 +187,7 @@ final class ChatSessions: ObservableObject {
     private var open: [UUID: ChatSession] = [:]
     func session(_ id: UUID, _ app: AppModel) -> ChatSession {
         if let session = open[id] { return session }
-        let session = ChatSession(id: id, settings: app.settings, store: app.chats)
+        let session = ChatSession(id: id, settings: app.settings, store: app.chats, abilities: app.abilities)
         open[id] = session
         return session
     }

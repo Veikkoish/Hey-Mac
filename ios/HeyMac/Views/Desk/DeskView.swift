@@ -14,7 +14,7 @@ struct DeskView: View {
     @StateObject private var assistant: AssistantViewModel
 
     init(app: AppModel) {
-        _assistant = StateObject(wrappedValue: AssistantViewModel(settings: app.settings, link: app.link))
+        _assistant = StateObject(wrappedValue: AssistantViewModel(settings: app.settings, link: app.link, abilities: app.abilities))
     }
 
     var body: some View {
@@ -420,8 +420,8 @@ private struct ApprovalPanel: View {
             .foregroundStyle(.black.opacity(0.9)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(0.9), in: .rect(cornerRadius: 12))
             HStack(spacing: 12) {
-                Button("Don't allow") { decide(false) }.buttonStyle(DeskButton()).accessibilityIdentifier("decline")
-                Button("Allow once") { decide(true) }.buttonStyle(DeskButton(main: true)).accessibilityIdentifier("allow-once")
+                Button(request.no) { decide(false) }.buttonStyle(DeskButton()).accessibilityIdentifier("decline")
+                Button(request.yes) { decide(true) }.buttonStyle(DeskButton(main: true)).accessibilityIdentifier("allow-once")
             }
             Text("Tap to allow, or say “no”. Declines automatically in \(Text(timerInterval: Date()...max(Date(), deadline), countsDown: true)).")
                 .font(.callout.monospacedDigit()).foregroundStyle(.white)

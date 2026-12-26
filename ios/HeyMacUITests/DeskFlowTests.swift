@@ -179,6 +179,42 @@ final class DeskFlowTests: AppFlow {
         see(text("12 files renamed"))
     }
 
+    /// Everyday requests work without a key, and explain a permission before iOS asks.
+    func testEverydayRequestsWithoutAKey() {
+        launch("fresh,desk,noconsent", ["HEYMAC_SAY": "Hey Mac, what's the weather in Helsinki?|Add milk and rye bread to my shopping list|What's on my calendar tomorrow?|What's on my calendar tomorrow?|Remind me to call Aino tomorrow at nine|Remember that I'm allergic to nuts|Good morning|Run the good night shortcut|no"])
+        func next(_ part: String, line: UInt = #line) {
+            let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+            _ = XCTWaiter.wait(for: [listening], timeout: 15)
+            item("advance").tap()
+            see(text(part), line: line)
+        }
+        tap(item("advance"))
+        see(text("Helsinki: snow"))
+        checkOpening("Desk weather")
+        next("Added milk and rye bread")
+        next("Let me use your calendar?")
+        checkOpening("Desk calendar explained")
+        tap("Not now")
+        see(text("stays yours"))
+        next("Let me use your calendar?")
+        tap("Continue")
+        see(text("Tomorrow: Dentist"))
+        checkOpening("Desk calendar")
+        next("Let me use your reminders?")
+        tap("Continue")
+        see(text("Remind you: call Aino tomorrow at 9:00"))
+        checkOpening("Desk reminder approval")
+        tap("Add it")
+        see(text("I'll remind you tomorrow"))
+        next("you're allergic to nuts")
+        next("Call Aino at")
+        checkOpening("Desk briefing")
+        next("Run the shortcut")
+        checkOpening("Desk shortcut approval")
+        item("advance").tap()
+        see(text("leaving it"))
+    }
+
     func testFaceFollowsTheConversation() {
         launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac|are you offline?|thanks"])
         tap(item("advance"))
@@ -195,6 +231,22 @@ final class DeskFlowTests: AppFlow {
         XCTAssertTrue(item("error").waitForNonExistence(timeout: 3))
         XCTAssertEqual(item("face").value as? String, "Standby")
         shot("Desk face wink")
+    }
+
+    func testMemoryCanBeSeenAndDeleted() {
+        launch("fresh,desk,memories", ["HEYMAC_SAY": "Hey Mac, open settings"])
+        tap(item("advance"))
+        find(item("row-Memory and lists"))
+        item("row-Memory and lists").tap()
+        see(text("called Aino"))
+        checkOpening("Desk memory", scrolls: true)
+        tap("Delete my sister is called Aino")
+        XCTAssertTrue(text("called Aino").waitForNonExistence(timeout: 3))
+        find(item("forget-everything"))
+        item("forget-everything").tap()
+        app.alerts.buttons["Forget"].tap()
+        see(text("Nothing yet"))
+        XCTAssertFalse(text("rye bread").exists)
     }
 
     func testErrorsOfferAWayOut() {
