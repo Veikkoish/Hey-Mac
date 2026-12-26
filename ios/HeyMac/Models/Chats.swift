@@ -44,6 +44,8 @@ nonisolated struct Chat: Codable, Identifiable, Equatable, Sendable {
 final class Saved<Item: Codable & Identifiable & Equatable>: ObservableObject {
     @Published var items: [Item] { didSet { if items != oldValue { save() } } }
     private let file: URL?
+    /// False after a write failed, for example on a full disk.
+    private(set) var isSaved = true
 
     init(_ name: String, folder: URL?) {
         file = folder?.appending(path: name + ".json")
@@ -55,7 +57,8 @@ final class Saved<Item: Codable & Identifiable & Equatable>: ObservableObject {
         }
     }
 
-    private func save() {
+    func save() {
+        isSaved = true
         guard let file else { return }
         guard !items.isEmpty else {
             try? FileManager.default.removeItem(at: file)
@@ -64,10 +67,11 @@ final class Saved<Item: Codable & Identifiable & Equatable>: ObservableObject {
         }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         #if os(iOS)
-        try? JSONEncoder().encode(items).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         #else
-        try? JSONEncoder().encode(items).write(to: file, options: .atomic)
+        let options: Data.WritingOptions = .atomic
         #endif
+        do { try JSONEncoder().encode(items).write(to: file, options: options) } catch { isSaved = false }
     }
 }
 

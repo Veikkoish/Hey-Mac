@@ -7,13 +7,25 @@ import Network
 /// the same key during the TLS handshake, before a single byte is read.
 nonisolated struct DirectKey: Codable, Equatable, Sendable {
     let secret: Data
+    private let isCode: Bool
 
     /// While a code is on screen. Anyone who saw the code can derive it.
-    init(code: Data) { secret = Self.derive(code, "heymac1 direct code") }
+    init(code: Data) { secret = Self.derive(code, "heymac1 direct code"); isCode = true }
     /// After pairing. Depends on the key exchange too, so a photo of the code isn't enough.
-    init(_ channel: PeerChannel) { secret = Self.derive(channel.shared, "heymac1 direct link") }
+    init(_ channel: PeerChannel) { secret = Self.derive(channel.shared, "heymac1 direct link"); isCode = false }
 
-    var service: String { Self.derive(secret, "heymac1 direct name").prefix(12).map { String(format: "%02x", $0) }.joined() }
+    /// What the desk announces. It changes every day, so nobody can follow a phone around by it.
+    /// Codes live for minutes and keep one name.
+    func service(_ date: Date = Date()) -> String {
+        let day = isCode ? "" : " \(Int(date.timeIntervalSince1970 / 86400))"
+        return Self.derive(secret, "heymac1 direct name" + day).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Near midnight the two clocks may disagree about the day.
+    func neighbour(_ date: Date = Date()) -> Date {
+        let time = date.timeIntervalSince1970.truncatingRemainder(dividingBy: 86400)
+        return time < 3600 ? date.addingTimeInterval(-86400) : time > 82800 ? date.addingTimeInterval(86400) : date
+    }
 
     private static func derive(_ key: Data, _ purpose: String) -> Data {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key), info: Data(purpose.utf8), outputByteCount: 32)
@@ -41,10 +53,10 @@ nonisolated enum DirectNetwork: Sendable {
     case wifi, loopback
     static let type = "_heymac._tcp"
 
-    func endpoint(_ key: DirectKey) -> NWEndpoint {
+    func endpoint(_ key: DirectKey, _ date: Date = Date()) -> NWEndpoint {
         switch self {
-        case .wifi: .service(name: key.service, type: Self.type, domain: "local.", interface: nil)
-        case .loopback: .hostPort(host: "127.0.0.1", port: Self.port(key))
+        case .wifi: .service(name: key.service(date), type: Self.type, domain: "local.", interface: nil)
+        case .loopback: .hostPort(host: "127.0.0.1", port: Self.port(key, date))
         }
     }
 
@@ -53,7 +65,7 @@ nonisolated enum DirectNetwork: Sendable {
         switch self {
         case .wifi:
             let listener = try NWListener(using: parameters)
-            var service = NWListener.Service(name: key.service, type: Self.type)
+            var service = NWListener.Service(name: key.service(), type: Self.type)
             // A renamed service would never be found. Failing lets the host try again.
             service.noAutoRename = true
             listener.service = service
@@ -65,8 +77,8 @@ nonisolated enum DirectNetwork: Sendable {
         }
     }
 
-    private static func port(_ key: DirectKey) -> NWEndpoint.Port {
-        NWEndpoint.Port(rawValue: 20000 + (UInt16(key.service.prefix(4), radix: 16) ?? 0) % 25000)!
+    private static func port(_ key: DirectKey, _ date: Date = Date()) -> NWEndpoint.Port {
+        NWEndpoint.Port(rawValue: 20000 + (UInt16(key.service(date).prefix(4), radix: 16) ?? 0) % 25000)!
     }
 }
 
@@ -76,6 +88,8 @@ nonisolated enum DirectFrame: Codable, Sendable, Equatable {
     /// Desk: a sealed hello back.
     case joined(String)
     case refused
+    /// Another phone is finishing. Ask again in a moment.
+    case busy
     case message(id: UUID, data: String)
     /// The other phone ended the pairing.
     case bye(id: UUID)
@@ -238,7 +252,7 @@ final class DirectHost {
                 switch state {
                 case .ready: self.changed(.ready)
                 case .waiting(let error), .failed(let error):
-                    if case .dns(Self.policyDenied) = error { self.changed(.denied) }
+                    if case .dns(Self.policyDenied) = error { self.changed(.denied) } else { self.changed(.starting) }
                     // Covers a changed network, a name still in use, and access granted a moment later.
                     self.retry()
                 default: break

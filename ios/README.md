@@ -68,8 +68,12 @@ key there is no general web search, but places work through Apple Maps.
 
 ### 4. Pairing and notifications
 
-Run the [relay](../relay/README.md), then use its address on the desk.
-Simulators can use `http://localhost:8787`. The simulator can't scan, so use
+Phones on the same Wi-Fi find each other with Bonjour and need no server. Nothing
+wakes a closed companion that way, so items arrive when it is opened.
+
+For use away from home and for notifications, run the [relay](../relay/README.md)
+and enter its address on the desk under Settings → Away from home. Simulators can use
+`http://localhost:8787`. The simulator can't scan, so use
 Share code or `xcrun simctl openurl booted '<link>'`.
 
 Push on a real iPhone needs a paid Apple Developer team. Enable Push
@@ -200,10 +204,11 @@ None of these use keys, live services or a microphone.
 | | |
 |---|---|
 | `./check-models.sh` | Commands, timers, streaming, errors, stored chats |
-| `./check-peer.sh` | The pairing code against a real local relay |
+| `./check-peer.sh` | The pairing code, phone to phone and against a real local relay |
 | `./test.sh` | UI on an iPhone Xs simulator |
 | `DESTINATION='platform=iOS Simulator,name=<an iPhone 17 simulator>' TEST_VIDEO=off ./test.sh -only-testing:HeyMacUITests/CompanionTests` | UI of the everyday iPhone |
-| `./test-pair.sh` | Two simulators and a local relay: pair, send, push, outage, unpair |
+| `./test-pair.sh` | Two simulators, no server: pair, send, away for a while, unpair |
+| `MODE=relay ./test-pair.sh` | The same through a local relay, with a mock push and an outage |
 | `./check-release.sh` | A Release build has no keys or test code |
 
 ## Offline UI regression tests

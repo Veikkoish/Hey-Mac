@@ -55,8 +55,8 @@ let deskVault = MemoryVault(), phoneVault = MemoryVault()
 var desk = PeerLink(vault: deskVault, name: "Kitchen\ndesk", wait: 2)
 var phone = PeerLink(vault: phoneVault, name: "Phone", wait: 2)
 var atDesk: [PeerMessage] = [], atPhone: [PeerMessage] = []
-desk.received = { atDesk.append($0) }
-phone.received = { atPhone.append($0) }
+desk.received = { atDesk.append($0); return true }
+phone.received = { atPhone.append($0); return true }
 desk.setActive(true)
 phone.setActive(true)
 
@@ -95,7 +95,7 @@ await until("skips garbage") { atPhone.count == 3 }
 phone.setActive(false)
 _ = await desk.send(.item(DeskItem(kind: .result, title: "While away", text: "", links: [])))
 phone = PeerLink(vault: phoneVault, name: "Phone", wait: 2)
-phone.received = { atPhone.append($0) }
+phone.received = { atPhone.append($0); return true }
 phone.setActive(true)
 await until("catches up after restart") { atPhone.count == 4 }
 

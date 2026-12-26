@@ -159,7 +159,7 @@ final class PairingTests: AppFlow {
 
         signal("stop-relay")
         wait("relay-down")
-        see(text("Can't reach the relay"), 40)
+        see(text("Relay not reachable"), 40)
         shot("From desk relay down")
         wait("queued")
         signal("start-relay")

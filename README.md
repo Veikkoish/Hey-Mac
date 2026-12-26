@@ -28,8 +28,8 @@ Setup asks how you use the phone:
   a regular stand.
 - **My everyday iPhone** is chat, past chats and what your desk sends.
 
-To connect two iPhones, run the [relay](relay/README.md) somewhere both can
-reach. It passes messages it can't read.
+Two iPhones on the same Wi-Fi connect directly, with no server. To use them apart
+and get notifications, run the [relay](relay/README.md).
 
 ## Layout
 

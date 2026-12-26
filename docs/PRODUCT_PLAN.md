@@ -66,6 +66,18 @@ cancellable stream of status, text, links, approval requests and a final reply.
 Failures end the stream with a typed error. Tools, prompts and providers stay
 behind it. Consent and keys are checked where a brain is made, not in views.
 
+### Direct pairing
+
+Default since 24 December. The code has no address in it. The desk announces a name with
+Bonjour (`_heymac._tcp`), derived from the pairing key and the date. The companion
+connects to that name. TLS with a pre-shared key makes both prove they hold the
+key before any data flows: the code's key while pairing, a key that also depends on
+the X25519 exchange afterwards. Messages keep the encryption below inside it.
+Each message is confirmed after it is stored, and shown once even if the confirmation is
+lost. A goodbye the other phone missed is delivered when they next meet. A pairing
+uses one path: setting or removing a relay means pairing again. TLS-PSK here has no forward
+secrecy, the same limit as below.
+
 ### Pairing and encryption
 
 The desk creates a mailbox and shows a QR code with the relay address, mailbox

@@ -28,8 +28,8 @@ final class PeerLink: ObservableObject {
     @Published var endedBy: String?
     @Published private(set) var pushAvailable: Bool?
 
-    /// Must store the message before returning. It is gone from the relay afterwards.
-    var received: (PeerMessage) -> Void = { _ in }
+    /// Must store the message before returning true. It is gone from the other side afterwards.
+    var received: (PeerMessage) -> Bool = { _ in true }
 
     private struct Waiting: Codable { let id: UUID; let message: PeerMessage; let date: Date }
     private struct Record: Codable {
@@ -78,6 +78,10 @@ final class PeerLink: ObservableObject {
     private var wire: DirectWire?
     private var codeHost: DirectHost?
     private var linkHost: DirectHost?
+    /// Connections from phones that showed the code's key and nothing more yet.
+    private var greeted: [DirectWire] = []
+    /// The first connection of a new pairing, made before either phone relies on it.
+    private var proven: DirectWire?
     private var answers: [UUID: CheckedContinuation<Bool, Never>] = [:]
     private var partings: [Task<Void, Never>] = []
     private var partingHosts: [DirectHost] = []
@@ -150,6 +154,11 @@ final class PeerLink: ObservableObject {
         } else {
             let answer = try await join(DirectKey(code: offer.secret), hello)
             guard case .hello(let theirs)? = try? channel.open(answer) else { throw RelayError.wrongCode }
+            // The desk commits when this connects. Until then the old pairing stays.
+            let link = DirectKey(channel), first = DirectWire(NWConnection(to: network.endpoint(link), using: link.parameters()))
+            do { try await first.open() } catch { throw RelayError.noDesk }
+            guard !Task.isCancelled else { first.close(); throw CancellationError() }
+            proven = first
             next = Record(channel: channel, relay: nil, token: nil, name: PeerName.clean(theirs), met: Date())
         }
         let old = record
@@ -178,7 +187,8 @@ final class PeerLink: ObservableObject {
     }
 
     private func check(_ hello: String) -> (PeerChannel, String)? {
-        guard let opening, let offer = code?.offer else { return nil }
+        guard let opening, let code, code.expires > Date() else { return nil }
+        let offer = code.offer
         let parts = hello.components(separatedBy: ".")
         guard parts.count == 2, let peerKey = Data(base64URL: parts[0]),
               var channel = try? PeerChannel(role: .desk, mailbox: offer.mailbox, privateKey: opening.key, peerKey: peerKey, secret: offer.secret),
@@ -292,7 +302,11 @@ final class PeerLink: ObservableObject {
                 pause = 1
                 status = .connected
                 peerOnline = batch.peerOnline
-                for entry in batch.messages { handle(entry, mailbox: id) }
+                for entry in batch.messages where !handle(entry, mailbox: id) {
+                    // Couldn't be stored. The relay keeps it, so ask again later.
+                    try? await Task.sleep(for: .seconds(15))
+                    break
+                }
                 if record?.outbox.isEmpty == false { await flush() }
             } catch RelayError.ended {
                 guard !Task.isCancelled else { return }
@@ -315,22 +329,25 @@ final class PeerLink: ObservableObject {
         return (client, record.channel.mailbox, token, record.acknowledged)
     }
 
-    private func handle(_ entry: RelayClient.Entry, mailbox: String) {
+    private func handle(_ entry: RelayClient.Entry, mailbox: String) -> Bool {
         if let hello = entry.hello {
             if opening?.mailbox?.box.id == mailbox { admit(hello, entry.n) }
-            return
+            return true
         }
-        guard record?.channel.mailbox == mailbox, entry.n > record!.acknowledged else { return }
-        if let data = entry.data { take(data) }
+        guard record?.channel.mailbox == mailbox, entry.n > record!.acknowledged else { return true }
+        if let data = entry.data, !take(data) { return false }
         // Unreadable messages are acknowledged too, or they would block the queue.
         record?.acknowledged = entry.n
+        return true
     }
 
-    private func take(_ data: String) {
+    /// False if the message is fine but couldn't be stored.
+    private func take(_ data: String) -> Bool {
         var channel = record!.channel
         let message = (try? channel.open(data)) ?? nil
-        if case .hello(let name) = message { record!.name = PeerName.clean(name) } else if let message { received(message) }
+        if case .hello(let name) = message { record!.name = PeerName.clean(name) } else if let message, !received(message) { return false }
         record?.channel = channel
+        return true
     }
 
     private func ended() {
@@ -343,10 +360,17 @@ final class PeerLink: ObservableObject {
     private func closeDirect() {
         codeHost?.close(); codeHost = nil
         linkHost?.close(); linkHost = nil
+        dismissGreeted()
         let old = wire
         wire = nil
         old?.close()
         giveUp()
+    }
+
+    private func dismissGreeted() {
+        let old = greeted
+        greeted = []
+        for wire in old { wire.close() }
     }
 
     /// Nobody will answer these any more. Unsent items stay in the outbox.
@@ -356,17 +380,22 @@ final class PeerLink: ObservableObject {
         for answer in open.values { answer.resume(returning: false) }
     }
 
-    private func host() {
-        let state: (DirectHost.State) -> Void = { [weak self] state in
-            guard let self else { return }
-            switch state {
-            case .ready: status = .connected
-            case .denied: status = .blocked
-            case .starting: status = .connecting
-            }
+    private func changed(_ state: DirectHost.State) {
+        switch state {
+        case .ready: status = .connected
+        case .denied: status = .blocked
+        case .starting: if wire == nil { status = .connecting }
         }
+    }
+
+    private func announce(_ key: DirectKey) {
+        linkHost?.close()
+        linkHost = DirectHost(key, on: network, changed: { [weak self] in self?.changed($0) }) { [weak self] wire in self?.adopt(wire) }
+    }
+
+    private func host() {
         if opening != nil, let code {
-            codeHost = DirectHost(DirectKey(code: code.offer.secret), on: network, changed: state) { [weak self] wire in self?.greet(wire) }
+            codeHost = DirectHost(DirectKey(code: code.offer.secret), on: network, changed: { [weak self] in self?.changed($0) }) { [weak self] wire in self?.greet(wire) }
             let left = code.expires.timeIntervalSinceNow
             loop = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(max(0, left)))
@@ -374,17 +403,19 @@ final class PeerLink: ObservableObject {
                 if !Task.isCancelled { self?.closeDirect() }
             }
         } else if let key = record?.direct {
-            linkHost = DirectHost(key, on: network, changed: state) { [weak self] wire in self?.adopt(wire) }
+            announce(key)
             watchCalendar()
         }
     }
 
     private func watchCalendar() {
         loop = Task { [weak self] in
-            // The desk stays open for weeks, so look at the date now and then.
+            // The desk stays open for weeks. Its announced name changes with the date.
+            var name = self?.record?.direct?.service()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3600))
+                try? await Task.sleep(for: .seconds(600))
                 guard !Task.isCancelled, let self else { return }
+                if let key = record?.direct, key.service() != name { name = key.service(); announce(key); partWays() }
                 if wire != nil { record?.met = Date() } else if (record?.met ?? Date()).timeIntervalSinceNow < -Self.lifetime { ended() }
             }
         }
@@ -392,16 +423,29 @@ final class PeerLink: ObservableObject {
 
     /// Desk: someone who saw the code. A bad hello costs them the connection, not us the code.
     private func greet(_ wire: DirectWire) {
+        guard greeted.count < 4 else { wire.close(); return }
+        greeted.append(wire)
+        Task { [weak self] in
+            // Long enough to ask and be answered. Nobody sits on a connection.
+            let late = Task { try? await Task.sleep(for: .seconds(8)); wire.close() }
+            await wire.finished()
+            late.cancel()
+            self?.greeted.removeAll { $0 === wire }
+        }
         wire.received = { [weak self, weak wire] frame in
             guard let self, let wire, case .join(let hello) = frame else { return }
             guard opening != nil, let (checked, theirs) = check(hello) else { wire.send(.refused, thenClose: true); return }
             var channel = checked
             guard let answer = try? channel.seal(.hello(name: name)) else { return }
+            // Someone else is a moment away from finishing. Asking again as the same phone is fine.
+            if let other = opening?.candidate, other.channel.shared != channel.shared, (other.met ?? .distantPast).timeIntervalSinceNow > -5 {
+                wire.send(.busy, thenClose: true)
+                return
+            }
             let candidate = Record(channel: channel, relay: nil, token: nil, name: theirs, met: Date())
             opening?.candidate = candidate
             // Listening starts before the answer, so the phone finds it right away. The same phone may ask again.
-            linkHost?.close()
-            linkHost = DirectHost(DirectKey(channel), on: network) { [weak self] wire in self?.adopt(wire) }
+            announce(DirectKey(channel))
             wire.send(.joined(answer))
         }
     }
@@ -413,6 +457,7 @@ final class PeerLink: ObservableObject {
             code = nil
             codeHost?.close()
             codeHost = nil
+            dismissGreeted()
             record = candidate
             loop?.cancel()
             watchCalendar()
@@ -445,7 +490,8 @@ final class PeerLink: ObservableObject {
             guard record != nil else { return }
             // The answer got lost last time, not the message.
             if record!.stored?.contains(id) != true {
-                take(data)
+                // Not confirmed, so the sender keeps it.
+                guard take(data) else { return }
                 let stored = Array(((record?.stored ?? []) + [id]).suffix(200))
                 record?.stored = stored
             }
@@ -455,7 +501,7 @@ final class PeerLink: ObservableObject {
             self.wire = nil
             wire.send(.ack(id: id), thenClose: true)
             ended()
-        case .join, .joined, .refused, .ping: break
+        case .join, .joined, .refused, .busy, .ping: break
         }
     }
 
@@ -475,19 +521,22 @@ final class PeerLink: ObservableObject {
 
     /// Companion: keeps looking for the desk while the app is open.
     private func dial() async {
-        var pause = 1.0
+        var pause = 1.0, misses = 0
         while !Task.isCancelled, let key = record?.direct {
-            let next = DirectWire(NWConnection(to: network.endpoint(key), using: key.parameters()))
+            let date = misses % 2 == 1 ? key.neighbour() : Date()
+            let next = proven ?? DirectWire(NWConnection(to: network.endpoint(key, date), using: key.parameters()))
+            proven = nil
             do {
-                try await next.open()
+                if !next.isOpen { try await next.open() }
                 guard !Task.isCancelled else { next.close(); return }
-                pause = 1
+                (pause, misses) = (1, 0)
                 adopt(next)
                 await next.finished()
             } catch {
                 guard !Task.isCancelled else { return }
                 status = error == .denied ? .blocked : .unreachable
                 peerOnline = false
+                misses += 1
             }
             try? await Task.sleep(for: .seconds(pause))
             pause = min(8, pause * 2)
@@ -556,12 +605,20 @@ final class PeerLink: ObservableObject {
     private func tell(_ farewell: Farewell, _ wire: DirectWire) async -> Bool {
         let id = UUID()
         var told = false
-        wire.received = { [weak wire] in if $0 == .ack(id: id) { told = true; wire?.close() } }
+        wire.received = { [weak wire] in
+            switch $0 {
+            case .ack(id): told = true; wire?.close()
+            // They ended it as well, so nobody is left to tell.
+            case .bye(let theirs): told = true; wire?.send(.ack(id: theirs), thenClose: true)
+            default: break
+            }
+        }
         wire.send(.bye(id: id))
         let slow = Task { try? await Task.sleep(for: .seconds(5)); if !Task.isCancelled { wire.close() } }
         await wire.finished()
         slow.cancel()
-        if told { farewells.removeAll { $0 == farewell } }
+        // Also closes the door that was only open for this goodbye.
+        if told { farewells.removeAll { $0 == farewell }; partWays() }
         return told
     }
 

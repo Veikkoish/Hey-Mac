@@ -51,7 +51,7 @@ final class AppModel: ObservableObject {
         chats = Saved("chats", folder: folder)
         inbox = Saved("inbox", folder: folder)
         link = PeerLink(vault: settings.vault, name: settings.role == .desk ? settings.deskName : UIDevice.current.name)
-        link.received = { [weak self] in self?.receive($0) }
+        link.received = { [weak self] in self?.receive($0) ?? false }
         returnKeyAfterPairing()
         #if DEBUG
         prepareDemo()
@@ -79,20 +79,28 @@ final class AppModel: ObservableObject {
 
     // MARK: - Messages from the other phone
 
-    private func receive(_ message: PeerMessage) {
+    /// False if it couldn't be stored, so the other phone keeps it and tries again.
+    private func receive(_ message: PeerMessage) -> Bool {
         switch message {
         case .hello: break
         case .item(let item):
-            guard settings.role == .companion, !inbox.items.contains(where: { $0.id == item.id }) else { return }
-            inbox.items = Array(([InboxItem(item: item)] + inbox.items).prefix(200))
+            guard settings.role == .companion else { return true }
+            if !inbox.items.contains(where: { $0.id == item.id }) {
+                inbox.items = Array(([InboxItem(item: item)] + inbox.items).prefix(200))
+            } else if !inbox.isSaved { inbox.save() }
+            return inbox.isSaved
         case .claudeKey(let key):
-            guard settings.role == .desk, settings.setKey(.claude, key) else { return }
+            guard settings.role == .desk else { return true }
+            // A key typed on the desk is its own. A shared one would replace it, then take it along when unpairing.
+            if settings.services.contains(.claude) && !settings.defaults.bool(forKey: Self.borrowed) { keyAnswer = .received; return true }
+            guard settings.setKey(.claude, key) else { return false }
             settings.defaults.set(true, forKey: Self.borrowed)
             keyAnswer = .received
         case .noKey(let declined):
-            guard settings.role == .desk else { return }
+            guard settings.role == .desk else { return true }
             keyAnswer = declined ? .declined : .missing
         }
+        return true
     }
 
     func shareKey() async -> PeerLink.Delivery {

@@ -15,7 +15,8 @@ address and have it checked before an App Store release.
 | OpenAI | The text of each spoken reply | Only if you added an OpenAI key |
 | Apple speech recognition | Audio, if this iPhone can't recognize your language by itself | On the desk, while it listens |
 | Apple Maps | The place and area you search for | When you ask for a place |
-| Your relay server | Encrypted messages between your two iPhones | Only when they are paired |
+| Your other iPhone | What the desk sends you, and your Claude key if you share it | Only when they are paired. Directly over your Wi-Fi, encrypted |
+| Your relay server | The same messages, still encrypted | Only if you set one up |
 | Apple push service | “Your desk sent something” or “A timer on your desk finished”, plus the encrypted message | Only if you turn on notifications |
 
 These companies handle what they receive under their own terms, on the accounts
@@ -28,7 +29,18 @@ In desk mode the app listens for “Hey Mac” while it is open and not muted. W
 is said before the phrase is not sent to Claude and not kept. It never
 listens in the background or in companion mode.
 
+## Your two iPhones
+
+They connect directly on the same Wi-Fi. Others on that network can see that the
+app is in use there, under a random-looking name that changes daily, and how much
+is sent. They can't read it or join without the code from the desk's screen.
+Keys stay the same for the life of a pairing. Someone who recorded your
+Wi-Fi and later extracted a phone's Keychain could read old messages. Pairing
+again makes new keys.
+
 ## The relay
+
+Only if you set one up, to use the phones apart.
 
 Messages are encrypted on one iPhone and decrypted on the other. The keys come
 from the code you scan, which the relay never sees. The relay does see IP
@@ -52,7 +64,7 @@ Desk conversations are never saved. They end 45 seconds after you stop talking.
 
 Settings → Delete my data removes everything above from that iPhone and ends the
 pairing. A Claude key shared with a desk is removed there when the pairing ends,
-as soon as the desk is online. If the relay can't be reached, the app tells you. Messages waiting
-there expire within seven days. The other iPhone keeps its own copies, and
+as soon as the two phones meet again, or after 90 days without contact. If the other iPhone or the relay can't be reached, the app tells you.
+Messages waiting on a relay expire within seven days. The other iPhone keeps its own copies, and
 Anthropic, Tavily and OpenAI keep what they already received. Revoke a key on
 its provider's website to make sure it stops working everywhere.

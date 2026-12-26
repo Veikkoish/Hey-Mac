@@ -28,18 +28,18 @@ power connection and room noise. Mark each check pass, fail or untested.
 
 ## Two iPhones
 
-Needs a relay both phones can reach. See the [relay guide](../relay/README.md).
+Both phones on the same Wi-Fi. No server. Only the push row needs a [relay](../relay/README.md).
 None of this can be tested in a simulator.
 
 | Check | Procedure | Expected result |
 |---|---|---|
 | First run | Install on both phones and go through setup with the desk already in the shell. | Every button is reachable inside the bezel. The iOS prompts match their explanations. |
 | Scan | Pair with the camera at the distance the desk sits. Repeat at low brightness. | The code reads in a few seconds. The camera stops afterwards. |
-| Local network | Use a relay at `http://<address>:8787` on the same Wi-Fi. | iOS asks for local network access once. Pairing works after allowing, and explains itself after declining. |
+| Local network | Pair, and allow the local network on both. Delete the app, repeat and decline once on each phone. | iOS asks right after the explanation. Pairing continues by itself after allowing, and says what to turn on after declining. |
 | Share code | Send the link by AirDrop and open it. | The companion names the desk and asks before pairing. |
 | Delivery | “Compare two keyboards and send me both”, companion open, then closed. | Arrives at once when open, on next opening when closed. |
 | Push | With a relay that has APNs set up, close the companion and finish a timer on the desk. | One notification without the content. Tapping it opens From desk. |
-| Standby | Leave the desk on for a day. | Screen stays on, no heat or missed wakes, still connected to the relay. |
-| Network change | Move the companion from Wi-Fi to mobile data. Restart the relay. | Reconnects by itself. Nothing is lost or doubled. |
+| Standby | Leave the desk on for a day. | Screen stays on, no heat or missed wakes, the companion still connects within ten seconds. |
+| Network change | Take the companion off Wi-Fi, finish a timer, come back. Restart the router once. | Reconnects by itself. Nothing is lost or doubled. |
 | Unpair | Unpair on the companion while the desk is off, then turn it on. | The desk says who ended it and its shared Claude key is gone. |
 | VoiceOver | Go through setup, a chat and pairing with VoiceOver on. | Everything is announced and reachable. Replies are read once. |

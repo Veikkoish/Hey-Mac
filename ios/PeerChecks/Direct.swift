@@ -7,9 +7,10 @@ import Network
 func checkDirect() async throws {
     let deskVault = MemoryVault(), phoneVault = MemoryVault()
     var atDesk: [PeerMessage] = [], atPhone: [PeerMessage] = []
+    var diskFull = false
     func open(_ vault: MemoryVault, _ name: String, _ received: @escaping (PeerMessage) -> Void) -> PeerLink {
         let link = PeerLink(vault: vault, name: name, network: .loopback)
-        link.received = received
+        link.received = { if diskFull { return false }; received($0); return true }
         link.setActive(true)
         return link
     }
@@ -78,7 +79,19 @@ func checkDirect() async throws {
 
     // Someone with only the code can't use the pairing.
     let link = try key(phoneVault), same = try key(deskVault)
-    precondition(link == same && link != codeKey && link.service != codeKey.service)
+    precondition(link == same && link != codeKey && link.service() != codeKey.service())
+    // The announced name changes every day and tells nothing apart from that.
+    precondition(link.service() != link.service(Date().addingTimeInterval(86400)) && codeKey.service() == codeKey.service(Date().addingTimeInterval(86400)))
+    let late = Date(timeIntervalSince1970: 86400 * 100 - 60), early = Date(timeIntervalSince1970: 86400 * 100 + 60)
+    precondition(link.service(link.neighbour(late)) == link.service(early) && link.service(link.neighbour(early)) == link.service(late))
+    // A full disk: not confirmed, kept by the sender, delivered later.
+    diskFull = true
+    let unstored = await desk.send(item("Full"))
+    precondition(unstored == .queued)
+    diskFull = false
+    let stored = await desk.send(.noKey(declined: true))
+    precondition(stored == .sent && atPhone.count == 4)
+    atPhone.removeLast(2)
 
     // The phone stored it but its answer got lost: sent again, shown once.
     phone.setActive(false)
@@ -111,6 +124,34 @@ func checkDirect() async throws {
     // The desk restarts and the phone finds it again.
     desk = open(deskVault, "Kitchen desk") { atDesk.append($0) }
     await until("phone finds the desk again", 15) { desk.peerOnline && phone.peerOnline }
+
+    // Both unpair while apart: neither keeps trying for months.
+    desk.setActive(false)
+    await until("phone notices first") { phone.status == .unreachable }
+    await phone.unpair()
+    await desk.unpair()
+    phone = open(phoneVault, "Phone") { atPhone.append($0) }
+    desk = open(deskVault, "Kitchen desk") { atDesk.append($0) }
+    await until("both goodbyes settled", 15) { phoneVault.read("farewells") == nil && deskVault.read("farewells") == nil }
+
+    // Two phones race for one code. The first never finishes, so the second waits and gets its turn.
+    try await desk.makeCode(relay: nil)
+    let contested = desk.code!.offer
+    let hasty = try await dial(DirectKey(code: contested.secret))
+    let hastyKey = Curve25519.KeyAgreement.PrivateKey()
+    var hastyChannel = try PeerChannel(role: .companion, mailbox: contested.mailbox, privateKey: hastyKey, peerKey: contested.deskKey, secret: contested.secret)
+    answer = nil
+    hasty.received = { answer = $0 }
+    hasty.send(.join(hastyKey.publicKey.rawRepresentation.base64URL + "." + (try hastyChannel.seal(.hello(name: "Hasty")))))
+    await until("first phone answered") { if case .joined = answer { true } else { false } }
+    let started = Date()
+    let second = phone
+    let turn = Task { try await second.accept(contested) }
+    try await Task.sleep(for: .seconds(2))
+    precondition(!phone.isPaired && !desk.isPaired)
+    try await turn.value
+    precondition(Date().timeIntervalSince(started) > 3 && desk.peer?.name == "Phone")
+    await until("pairs after the race") { desk.peerOnline && phone.peerOnline }
 
     // Unpaired while the other is away: told when they meet.
     desk.setActive(false)
