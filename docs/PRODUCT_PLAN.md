@@ -105,3 +105,9 @@ The name stays. It lives in `CFBundleDisplayName` and `Brand.swift`.
 
 **A · 24 December.** Three independent review rounds on the drafts. 8 high and
 13 medium findings fixed, reviewer verdict Ready. See [the log](ux/REVIEW.md).
+
+**C · 24 December.** Taken before B so the app could be written against a
+working relay. 13 server tests pass. The Docker image builds and answers.
+`ios/check-peer.sh` runs the app's Swift pairing code against the real server:
+wrong and reused codes, tampering, replay, garbage in the queue, an app restart,
+a relay outage and unpairing. Stored files contain no readable content.

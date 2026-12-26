@@ -1,0 +1,12 @@
+{
+  "name": "hey-mac-relay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Encrypted mailbox between a Hey Mac desk and its companion, with an optional push gateway",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test"
+  }
+}

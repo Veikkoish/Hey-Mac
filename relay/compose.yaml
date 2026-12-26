@@ -1,0 +1,18 @@
+# Relay with automatic HTTPS. Set RELAY_HOST to a domain that points here.
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+      PUSH_GATEWAY_URL: ${PUSH_GATEWAY_URL:-}
+    volumes: [data:/data]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${RELAY_HOST:?set RELAY_HOST} --to relay:8787
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes:
+  data:
+  caddy:
