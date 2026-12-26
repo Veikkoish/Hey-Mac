@@ -43,8 +43,9 @@ Decisions made without Veikko. Each is worth a second look.
 6. **Relay is dependency-free Node with long polling.** Nothing to audit or
    update except Node. Works through ordinary reverse proxies.
 7. **Pushover stays in Debug builds only**, for Veikko's current setup.
-8. **Models stay as they are** (Haiku 4.5, Sonnet 4.6 for harder requests).
-   Newer Claude models reject the forced tool choice that place search uses.
+8. **Models are Haiku 5.5, and Sonnet 5.6 for harder requests.** Sonnet 5.6
+   rejects a forced tool choice, so Haiku always starts a place search. Tested
+   with scripted answers only, never against the live API.
 9. **There is no default relay.** Someone has to host one. `Brand.swift` has the
    slot. Until it is filled, desk setup asks for a relay address.
 10. **On the desk, allowing an approval takes a touch.** Anyone can say “no”, but

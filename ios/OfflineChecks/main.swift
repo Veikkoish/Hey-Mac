@@ -207,3 +207,30 @@ try FileManager.default.removeItem(at: folder)
 _ = await clock.apply(.start("tea", 60), now: zero)
 clock.clear()
 precondition(clock.deadlines.isEmpty)
+
+// The real client and tool loop against scripted replies that enforce each model's rules.
+func run(_ script: String, _ question: String, _ mode: AnswerMode = .standard, place: Bool = false) async throws -> (text: String, shown: String) {
+    let fixture = ServiceFixture(name: script)
+    await fixture.release()
+    let brain = ClaudeBrain(client: ClaudeAPIClient(fixture: fixture), search: WebSearchService(fixture: fixture))
+    var shown = ""
+    for try await event in brain.respond(to: BrainRequest(text: question, mode: mode, placeRequest: place)).events {
+        switch event {
+        case .text(let piece): shown += piece
+        case .done(let reply): return (reply.text, shown)
+        default: continue
+        }
+    }
+    preconditionFailure("No answer")
+}
+for (script, mode, start) in [("products", AnswerMode.standard, "Alpha"), ("deeper", .deeper, "Alpha"), ("assisted", .assisted, "Alpha"),
+                              ("adviceError", .assisted, "I couldn't get a second opinion. Alpha")] {
+    let answer = try await run(script, "Compare keyboards", mode)
+    precondition(answer.text.hasPrefix(start) && !answer.shown.contains("SECRET"), script)
+}
+for mode in [AnswerMode.standard, .deeper] {
+    let answer = try await run("places", "hardware in Helsinki", mode, place: true)
+    precondition(answer.text.contains("Testikatu 2") && !answer.text.contains("second opinion"))
+}
+let tired = try await run("tired", "Is it clear in Helsinki?", .deeper)
+precondition(tired.text == "I couldn't get a second opinion. Clear skies." && !tired.shown.contains("SECRET"))

@@ -1,8 +1,9 @@
 import Foundation
 
 enum AppConfig {
-    nonisolated static let sonnetModel = "claude-sonnet-4-6"
-    nonisolated static let claudeModel = "claude-haiku-4-5"
+    nonisolated static let sonnetModel = "claude-sonnet-5-6"
+    /// Quick answers, and the only one that still accepts a forced search.
+    nonisolated static let claudeModel = "claude-haiku-5-5"
 }
 
 nonisolated enum AnswerMode: Sendable {

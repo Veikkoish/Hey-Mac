@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke-test Anthropic Messages API with Haiku 4.5 using ios/.env."""
+"""Smoke-test Anthropic Messages API with Haiku 5.5 using ios/.env."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env"
-MODEL = "claude-haiku-4-5"
+MODEL = "claude-haiku-5-5"
 API_URL = "https://api.anthropic.com/v1/messages"
 
 
@@ -41,6 +41,7 @@ def main() -> int:
     body = {
         "model": MODEL,
         "max_tokens": 64,
+        "thinking": {"type": "disabled"},
         "messages": [
             {
                 "role": "user",

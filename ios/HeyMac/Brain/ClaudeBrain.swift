@@ -20,7 +20,7 @@ final class ClaudeBrain: Brain {
             do {
                 let stream = await client.sendMessage(
                     request.text, conversation: request.history, mode: request.mode, placeRequest: request.placeRequest,
-                    systemPrompt: prompt, answerTokens: request.style == .chat ? 2048 : nil,
+                    systemPrompt: prompt, detailed: request.style == .chat,
                     tools: search == nil ? [] : [.searchWeb, .compareProducts, .listPlaces],
                     executeTool: { name, input in
                         guard name == "search_web", let search else { throw ClaudeError.unknownTool(name) }

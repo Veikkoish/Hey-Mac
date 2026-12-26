@@ -30,7 +30,7 @@ actor ClaudeAPIClient {
         mode: AnswerMode = .standard,
         placeRequest: Bool = false,
         systemPrompt: String? = nil,
-        answerTokens: Int? = nil,
+        detailed: Bool = false,
         tools: [ClaudeTool] = [],
         executeTool: (@Sendable (String, String) async throws -> SearchResults)? = nil
     ) -> AsyncThrowingStream<StreamEvent, Error> {
@@ -60,20 +60,25 @@ actor ClaudeAPIClient {
                                          options: .regularExpression) != nil
                     // A forced search has nothing to show before its result.
                     let show: (String) -> Void = { if !(placeRequest && round == 0) { continuation.yield(.textDelta($0)) } }
+                    // Newer Sonnet models reject a forced tool, so the quick model always starts a place search.
+                    let forced = placeRequest && round == 0
+                    let current = forced ? model : selectedModel
                     let response: [String: Any]
                     do {
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, forceSearch: placeRequest && round == 0, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed,
-                            answerTokens: answerTokens, onText: show)
+                            tools: tools, forceSearch: forced, model: current, offerAdvisor: offer, beta: offer || advisorUsed,
+                            detailed: detailed, onText: show)
                     } catch {
                         try Task.checkCancellation()
-                        guard offer || selectedModel != model else { throw error }
+                        guard offer || current != model else { throw error }
                         // Reuse completed tool results. Never retry a consultation or start the turn over.
                         failed = true
                         selectedModel = model
+                        // Reasoning belongs to the model that wrote it.
+                        messages = messages.map(Self.withoutThinking)
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, forceSearch: placeRequest && round == 0, model: model, offerAdvisor: false, beta: false,
-                            answerTokens: answerTokens, onText: show)
+                            tools: tools, forceSearch: forced, model: model, offerAdvisor: false, beta: false,
+                            detailed: detailed, onText: show)
                     }
 
                     try Task.checkCancellation()
@@ -81,9 +86,6 @@ actor ClaudeAPIClient {
                     if stopReason == "refusal" { throw ClaudeError.refused }
                     let content = response["content"] as? [[String: Any]] ?? []
                     for block in content {
-                        if block["type"] as? String == "server_tool_use", block["name"] as? String == "advisor" {
-                            advisorUsed = true
-                        }
                         if block["type"] as? String == "advisor_tool_result" {
                             advisorUsed = true
                             let result = block["content"] as? [String: Any]
@@ -208,9 +210,16 @@ actor ClaudeAPIClient {
         return events
     }
 
+    private static func withoutThinking(_ message: [String: Any]) -> [String: Any] {
+        guard let content = message["content"] as? [[String: Any]] else { return message }
+        var message = message
+        message["content"] = content.filter { !["thinking", "redacted_thinking"].contains($0["type"] as? String) }
+        return message
+    }
+
     private static func jsonString(from object: Any) -> String {
         guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object),
+              let data = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys),
               let string = String(data: data, encoding: .utf8)
         else {
             return "{}"
@@ -225,7 +234,7 @@ actor ClaudeAPIClient {
         systemPrompt: String?,
         tools: [ClaudeTool],
         forceSearch: Bool, model: String, offerAdvisor: Bool, beta: Bool,
-        answerTokens: Int?, onText: (String) -> Void
+        detailed: Bool, onText: (String) -> Void
     ) async throws -> [String: Any] {
         var request = URLRequest(url: baseURL)
         request.httpMethod = "POST"
@@ -234,15 +243,19 @@ actor ClaudeAPIClient {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.timeoutInterval = 60
 
-        // Tool rounds need headroom for JSON; spoken answers stay short via the system prompt.
-        let maxTokens = answerTokens ?? (tools.isEmpty ? 120 : 768)
+        // Sonnet always thinks, and its thinking counts toward the limit. Tool rounds need headroom for JSON.
+        // Spoken answers stay short through the system prompt.
+        let thinks = model == AppConfig.sonnetModel
+        let maxTokens = thinks ? (detailed ? 4096 : tools.isEmpty ? 1200 : 2048) : (detailed ? 2700 : tools.isEmpty ? 160 : 1024)
 
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
             "stream": true,
             "messages": messages,
+            "output_config": ["effort": "low"],
         ]
+        if !thinks { body["thinking"] = ["type": "disabled"] }
 
         if let systemPrompt {
             body["system"] = systemPrompt
@@ -252,12 +265,12 @@ actor ClaudeAPIClient {
         if beta { request.setValue("advisor-tool-2026-03-01", forHTTPHeaderField: "anthropic-beta") }
         if offerAdvisor {
             definitions.append(["type": "advisor_20260301", "name": "advisor", "model": AppConfig.sonnetModel,
-                                "max_uses": 1, "max_tokens": 1024])
+                                "max_uses": 1, "max_tokens": 2048])
             body["system"] = (systemPrompt ?? "") + "\nConsult the advisor once for difficult trade-offs or conflicting evidence before deciding. Give only the final spoken answer."
         }
         if !definitions.isEmpty { body["tools"] = definitions }
 
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
 
         #if DEBUG
         if let fixture { return try await Self.assemble(fixture.lines(for: request), onText: onText) }
@@ -295,6 +308,11 @@ actor ClaudeAPIClient {
                     onText(text)
                 } else if let part = delta["partial_json"] as? String {
                     inputs[index, default: ""] += part
+                } else if let thought = delta["thinking"] as? String {
+                    // Never shown, but the API wants it back unchanged with the next tool result.
+                    blocks[index]["thinking"] = (blocks[index]["thinking"] as? String ?? "") + thought
+                } else if let signature = delta["signature"] as? String {
+                    blocks[index]["signature"] = signature
                 } else if let citation = delta["citation"] {
                     blocks[index]["citations"] = (blocks[index]["citations"] as? [Any] ?? []) + [citation]
                 }
@@ -439,6 +457,7 @@ actor ServiceFixture {
     let name: String
     private var released = false
     private var searches = 0
+    private var thought = false
     private var waiting: CheckedContinuation<Void, Never>?
 
     init(name: String) { self.name = name }
@@ -474,6 +493,10 @@ actor ServiceFixture {
                         start["text"] = ""
                         let cut = ["partial", "stage"].contains(name) ? 5 : text.count
                         deltas = [String(text.prefix(cut)), String(text.dropFirst(cut))].filter { !$0.isEmpty }.map { ["type": "text_delta", "text": $0] }
+                    } else if let text = block["thinking"] as? String {
+                        start["thinking"] = ""
+                        start["signature"] = nil
+                        deltas = [["type": "thinking_delta", "thinking": text], ["type": "signature_delta", "signature": block["signature"] ?? ""]]
                     } else if block["type"] as? String == "tool_use", let input = block["input"] {
                         start["input"] = [String: Any]()
                         let json = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
@@ -494,12 +517,35 @@ actor ServiceFixture {
         return lines
     }
 
+    /// What the current models accept, from the official docs. Anything else is a 400.
+    private func obeyRules(_ json: [String: Any]) throws {
+        let sonnet = json["model"] as? String == AppConfig.sonnetModel
+        let thinking = (json["thinking"] as? [String: Any])?["type"] as? String
+        let last = (json["messages"] as? [[String: Any]])?.last { $0["role"] as? String == "assistant" }?["content"] as? [[String: Any]]
+        let signed = last?.contains { $0["signature"] as? String == "signed" && $0["thinking"] as? String == "SECRET" } == true
+        guard (json["output_config"] as? [String: Any])?["effort"] as? String == "low",
+              sonnet ? thinking == nil && json["tool_choice"] == nil : thinking == "disabled",
+              signed == (sonnet && thought && last != nil) else { throw URLError(.badServerResponse) }
+        thought = sonnet
+    }
+
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         guard let url = request.url, let body = request.httpBody,
               let json = try JSONSerialization.jsonObject(with: body) as? [String: Any]
         else { throw URLError(.badURL) }
-        let payload: String
+        if url.host == "api.anthropic.com" { try obeyRules(json) }
+        var payload: String
         switch name {
+        case "tired": // Sonnet starts, then fails. Haiku finishes with the evidence.
+            if url.host == "api.tavily.com" {
+                payload = #"{"answer":"Clear skies"}"#
+            } else if (json["messages"] as? [Any])?.count == 1 {
+                payload = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"search_web","input":{"query":"Helsinki"}}]}"#
+            } else if json["model"] as? String == AppConfig.sonnetModel {
+                throw URLError(.timedOut)
+            } else {
+                payload = #"{"content":[{"type":"text","text":"Clear skies."}]}"#
+            }
         case "places":
             if url.host == "api.tavily.com" {
                 payload = #"{"results":[{"url":"https://shop.example/store","title":"Tool House","content":"Testikatu 2, Helsinki"}]}"#
@@ -573,6 +619,9 @@ actor ServiceFixture {
                 payload = #"{"content":[{"type":"text","text":"Clear skies."}]}"#
             }
         default: throw URLError(.unsupportedURL)
+        }
+        if thought { // Sonnet always thinks first.
+            payload = payload.replacingOccurrences(of: #""content":["#, with: #""content":[{"type":"thinking","thinking":"SECRET","signature":"signed"},"#)
         }
         let http = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
         return (Data(payload.utf8), http)
