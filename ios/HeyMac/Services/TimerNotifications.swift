@@ -1,18 +1,7 @@
 import UserNotifications
 
-final class TimerNotifications: NSObject, TimerAlerts, UNUserNotificationCenterDelegate {
+final class TimerNotifications: TimerAlerts {
     private let center = UNUserNotificationCenter.current()
-
-    override init() {
-        super.init()
-        center.delegate = self
-    }
-
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        // The foreground countdown owns the chime and controls.
-        notification.request.identifier.hasPrefix("timer.") ? [] : [.banner, .sound]
-    }
 
     func replace(name: String, deadline: Date) async -> Bool {
         do {

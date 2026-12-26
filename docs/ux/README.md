@@ -98,7 +98,7 @@ allow. On the desk anyone can say “no”, but allowing takes a touch, because 
 television can say “yes”. Unanswered requests are declined after a minute.
 
 **Changing role.** Settings → Role changes nothing until a confirmation names
-what stops, including the pairing. Keys and chats stay.
+what stops, including the pairing. Keys entered there and chats stay.
 
 **Delete my data.** Lists what goes, what the other phone keeps and that iOS
 permissions are turned off in iPhone Settings. Asks once more, then returns to

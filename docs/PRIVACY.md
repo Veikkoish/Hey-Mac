@@ -1,0 +1,58 @@
+# Privacy
+
+Hey Mac has no account, no analytics, no ads and no server that collects
+anything about you. You connect it to other services with your own keys.
+
+**Draft.** This describes the current code. The publisher should add a contact
+address and have it checked before an App Store release.
+
+## What leaves the iPhone, and when
+
+| To | What | When |
+|---|---|---|
+| Anthropic (Claude) | Your question, recent messages in the same chat, search results | Only after you allow it, and only if you added a key |
+| Tavily | Search terms Claude writes for your question | Only if you added a Tavily key |
+| OpenAI | The text of each spoken reply | Only if you added an OpenAI key |
+| Apple speech recognition | Audio, if this iPhone can't recognize your language by itself | On the desk, while it listens |
+| Apple Maps | The place and area you search for | When you ask for a place |
+| Your relay server | Encrypted messages between your two iPhones | Only when they are paired |
+| Apple push service | “Your desk sent something” or “A timer on your desk finished”, plus the encrypted message | Only if you turn on notifications |
+
+These companies handle what they receive under their own terms, on the accounts
+your keys belong to. Your location stays on the phone. If you allow it, the app
+looks up your neighborhood's name once and searches with that name.
+
+## The microphone
+
+In desk mode the app listens for “Hey Mac” while it is open and not muted. What
+is said before the phrase is not sent to Claude and not kept. It never
+listens in the background or in companion mode.
+
+## The relay
+
+Messages are encrypted on one iPhone and decrypted on the other. The keys come
+from the code you scan, which the relay never sees. The relay does see IP
+addresses, times, message sizes and whether a message should notify. It keeps
+undelivered messages for up to seven days.
+
+Whoever runs your relay, and the push gateway if it uses one, may keep their
+own server logs. If you use someone else's, ask them.
+
+## What stays on your iPhone
+
+- API keys and pairing keys, in the Keychain of this device. They are not in
+  iCloud or backups.
+- Chats and items from the desk, in the companion's app storage, protected
+  while the phone is locked after a restart.
+- Timers, the saved area and settings.
+
+Desk conversations are never saved. They end 45 seconds after you stop talking.
+
+## Deleting
+
+Settings → Delete my data removes everything above from that iPhone and ends the
+pairing. A Claude key shared with a desk is removed there when the pairing ends,
+as soon as the desk is online. If the relay can't be reached, the app tells you. Messages waiting
+there expire within seven days. The other iPhone keeps its own copies, and
+Anthropic, Tavily and OpenAI keep what they already received. Revoke a key on
+its provider's website to make sure it stops working everywhere.

@@ -111,3 +111,29 @@ working relay. 13 server tests pass. The Docker image builds and answers.
 `ios/check-peer.sh` runs the app's Swift pairing code against the real server:
 wrong and reused codes, tampering, replay, garbage in the queue, an app restart,
 a relay outage and unpairing. Stored files contain no readable content.
+
+**B, D and E · 24 December.** The brain, the desk and the companion landed in
+one commit. The brain replaced code that both roles needed at the same time, so
+splitting it would have left a commit that didn't build. The desk regression
+suite (42 tests) passes on the iPhone Xs simulator, 8 new desk flow tests pass
+there too, and 8 companion tests pass on iPhone 17. `check-release.sh` confirms
+that a Release build has no keys and no test code. Fixed during review: typing a
+key on the desk lost focus when the keyboard opened, and a late task could have
+turned the microphone back on while settings were open.
+
+**F · 24 December.** `ios/test-pair.sh` runs a relay on this Mac and drives the
+desk on iPhone Xs and the companion on iPhone 17 at the same time: pairing,
+sharing the key, links, timers, a mock push that opens the right tab, a relay
+outage with a queued item, and unpairing. It found a crash on every notification
+tap and a setup screen that stayed open after pairing by link. Both are fixed.
+
+**G · 24 December.** The reviewer went through real screenshots of both roles.
+Findings and fixes are in [the log](ux/REVIEW.md). The largest change came from
+one of them: a Claude key shared with the desk now lasts only as long as the
+pairing. The two-phone test checks that it is gone. New tests cover denied
+microphone access, the largest text size on the desk and an expired code.
+
+**H · 24 December.** Privacy policy draft,
+READMEs and device checks. Final code: 53 desk tests, 8 companion tests, the
+two-phone run over localhost and Wi-Fi address, 13 relay tests, the offline
+model and pairing checks, and the Release scan all pass.

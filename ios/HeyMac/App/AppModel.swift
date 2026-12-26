@@ -1,0 +1,199 @@
+import Combine
+import SwiftUI
+import UserNotifications
+
+/// Owns what both roles share.
+@MainActor
+final class AppModel: ObservableObject {
+    enum Tab { case chats, inbox, settings }
+
+    let settings: AppSettings
+    let link: PeerLink
+    let chats: Saved<Chat>
+    let inbox: Saved<InboxItem>
+
+    @Published var tab = Tab.chats
+    /// A code that arrived as a link. Nothing connects before the user agrees.
+    @Published var offer: PairingOffer?
+    @Published var wrongRoleLink = false
+    @Published var badLink = false
+    @Published var pushFailed = false
+    @Published private(set) var notifications = UNAuthorizationStatus.notDetermined
+    /// What the companion answered about sharing its Claude key.
+    enum KeyAnswer { case waiting, received, missing, declined }
+    @Published var keyAnswer: KeyAnswer?
+
+    init() {
+        #if DEBUG
+        if Launch.scenario != nil {
+            let defaults = UserDefaults(suiteName: "uitest")!
+            defaults.removePersistentDomain(forName: "uitest")
+            settings = AppSettings(vault: MemoryVault(), defaults: defaults)
+            settings.role = .desk
+            settings.isSetUp = true
+            link = PeerLink(vault: settings.vault, name: settings.deskName)
+            chats = Saved("chats", folder: nil)
+            inbox = Saved("inbox", folder: nil)
+            return
+        }
+        #endif
+        settings = AppSettings(vault: KeychainVault(), defaults: .standard)
+        // The Keychain outlives a deleted app. Don't bring old keys back unasked.
+        if !settings.defaults.bool(forKey: "installed") {
+            for name in AppSettings.Service.allCases.map(\.rawValue) + ["peer"] { settings.setSecretGone(name) }
+            settings.defaults.set(true, forKey: "installed")
+        }
+        let folder = URL.applicationSupportDirectory
+        chats = Saved("chats", folder: folder)
+        inbox = Saved("inbox", folder: folder)
+        link = PeerLink(vault: settings.vault, name: settings.role == .desk ? settings.deskName : UIDevice.current.name)
+        link.received = { [weak self] in self?.receive($0) }
+        returnKeyAfterPairing()
+        #if DEBUG
+        prepareDemo()
+        #endif
+    }
+
+    func setActive(_ active: Bool) {
+        #if DEBUG
+        if Launch.scenario != nil { return }
+        #endif
+        link.setActive(active)
+        if active { Task { await refreshNotifications() } }
+    }
+
+    /// The desk's Claude key came from the companion. It goes when the pairing does, whoever ends it.
+    private static let borrowed = "borrowedKey"
+    private var pairing: AnyCancellable?
+
+    private func returnKeyAfterPairing() {
+        pairing = link.$peer.removeDuplicates().sink { [weak self] peer in
+            guard let self, peer == nil, settings.defaults.bool(forKey: Self.borrowed) else { return }
+            settings.setKey(.claude, nil)
+        }
+    }
+
+    // MARK: - Messages from the other phone
+
+    private func receive(_ message: PeerMessage) {
+        switch message {
+        case .hello: break
+        case .item(let item):
+            guard settings.role == .companion, !inbox.items.contains(where: { $0.id == item.id }) else { return }
+            inbox.items = Array(([InboxItem(item: item)] + inbox.items).prefix(200))
+        case .claudeKey(let key):
+            guard settings.role == .desk, settings.setKey(.claude, key) else { return }
+            settings.defaults.set(true, forKey: Self.borrowed)
+            keyAnswer = .received
+        case .noKey(let declined):
+            guard settings.role == .desk else { return }
+            keyAnswer = declined ? .declined : .missing
+        }
+    }
+
+    func shareKey() async -> PeerLink.Delivery {
+        let key = settings.key(.claude)
+        return await link.send(key.isEmpty ? .noKey(declined: false) : .claudeKey(key))
+    }
+
+    var unread: Int { inbox.items.filter { !$0.isRead }.count }
+
+    // MARK: - Links
+
+    func open(_ url: URL) {
+        guard url.scheme?.lowercased() == Brand.scheme else { return }
+        guard let offer = PairingOffer(url) else { badLink = true; return }
+        guard settings.role != .desk else { wrongRoleLink = true; return }
+        if settings.role == nil { choose(.companion) }
+        self.offer = offer
+    }
+
+    // MARK: - Notifications
+
+    func refreshNotifications() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        if status != notifications { notifications = status }
+        // Tokens change, and gateway handles expire. Registering again is cheap.
+        if status == .authorized, settings.role == .companion, link.isPaired { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
+    func askForNotifications() async {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        await refreshNotifications()
+    }
+
+    // MARK: - Role and data
+
+    func choose(_ role: PeerRole) {
+        link.name = role == .desk ? settings.deskName : UIDevice.current.name
+        settings.role = role
+    }
+
+    func switchRole(to role: PeerRole) async {
+        // A pairing always has one desk and one companion, so it can't survive.
+        await link.unpair()
+        await link.stopPush()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        link.endedBy = nil
+        link.name = role == .desk ? settings.deskName : UIDevice.current.name
+        keyAnswer = nil
+        offer = nil
+        settings.isSetUp = false
+        settings.role = role
+    }
+
+    /// Returns false, with everything still in place, if the relay can't be told.
+    func erase(evenOffline: Bool) async -> Bool {
+        link.cancelCode()
+        guard await link.unpair(force: evenOffline) || evenOffline else { return false }
+        await link.stopPush()
+        UIApplication.shared.unregisterForRemoteNotifications()
+        link.endedBy = nil
+        NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        chats.items = []
+        inbox.items = []
+        keyAnswer = nil
+        offer = nil
+        tab = .chats
+        URLCache.shared.removeAllCachedResponses()
+        settings.erase()
+        return true
+    }
+
+    #if DEBUG
+    private func prepareDemo() {
+        if Launch.has("fresh") {
+            NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
+            settings.erase()
+            settings.vault.write("peer", nil)
+            chats.items = []
+            inbox.items = []
+        }
+        for (name, service) in [("HEYMAC_CLAUDE_KEY", AppSettings.Service.claude), ("HEYMAC_TAVILY_KEY", .tavily), ("HEYMAC_OPENAI_KEY", .openai)] {
+            if let key = Launch.environment[name], !key.isEmpty { settings.setKey(service, key) }
+        }
+        if let relay = Launch.environment["HEYMAC_RELAY"].flatMap(RelayAddress.parse) { settings.relay = relay }
+        for (option, role) in [("desk", PeerRole.desk), ("companion", .companion)] where Launch.has(option) {
+            settings.role = role
+            settings.isSetUp = true
+            settings.allowsClaude = !Launch.has("noconsent")
+        }
+        if Launch.has("stand") { settings.layout = .stand }
+        if Launch.has("inbox") {
+            inbox.items = [
+                .init(item: DeskItem(kind: .result, title: "Alpha 75 and Beta Low", text: "Pick Alpha for quiet.\nAlpha 75: the quieter one\nBeta Low: lasts twice as long on a charge",
+                                     links: [.init(title: "Alpha 75", url: URL(string: "https://shop.example/alpha")!), .init(title: "Beta Low", url: URL(string: "https://shop.example/beta")!)])),
+                .init(item: DeskItem(kind: .timer, title: "Pasta timer finished", text: "", links: [], date: Date().addingTimeInterval(-90000)), isRead: true)
+            ]
+        }
+        if Launch.has("chats") {
+            chats.items = [
+                Chat(title: "Spinach dinner", messages: [.init(author: .user, text: "What can I cook with eggs and spinach?"), .init(author: .assistant, text: "Shakshuka takes 25 minutes.")]),
+                Chat(title: "Reply to the landlord", messages: [.init(author: .user, text: "Make this shorter"), .init(author: .assistant, text: "Here is a shorter version.")], updated: Date().addingTimeInterval(-200000))
+            ]
+        }
+    }
+    #endif
+}

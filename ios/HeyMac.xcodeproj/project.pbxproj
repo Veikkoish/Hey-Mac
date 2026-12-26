@@ -94,7 +94,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0C2C2F202F3262DB0088FD90 /* Build configuration list for PBXNativeTarget "HeyMac" */;
 			buildPhases = (
-				0C2C2F402F3262DB0088FD90 /* Generate Secrets from .env */,
 				0C2C2F112F3262DA0088FD90 /* Sources */,
 				0C2C2F122F3262DA0088FD90 /* Frameworks */,
 				0C2C2F132F3262DA0088FD90 /* Resources */,
@@ -191,32 +190,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		0C2C2F402F3262DB0088FD90 /* Generate Secrets from .env */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(SRCROOT)/.env",
-				"$(SRCROOT)/.env.example",
-				"$(SRCROOT)/scripts/generate_secrets.sh",
-			);
-			name = "Generate Secrets from .env";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(SRCROOT)/HeyMac/Config/Secrets.plist",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "\"${SRCROOT}/scripts/generate_secrets.sh\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		0C2C2F112F3262DA0088FD90 /* Sources */ = {
@@ -368,10 +341,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(PUSH_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N87H76JK7Y;
 				ENABLE_PREVIEWS = YES;
+				PUSH_ENTITLEMENTS = "";
+				"PUSH_ENTITLEMENTS[sdk=iphonesimulator*]" = Push.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -402,10 +378,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(PUSH_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = N87H76JK7Y;
 				ENABLE_PREVIEWS = YES;
+				PUSH_ENTITLEMENTS = "";
+				"PUSH_ENTITLEMENTS[sdk=iphonesimulator*]" = Push.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

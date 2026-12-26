@@ -10,7 +10,7 @@ struct AssistantCapabilities {
         App features include persistent named timers, local place lookup, and directions.
         A nearby search can use a saved desk area or a one-time location permission.
         Web research and product comparisons are \(webSearch ? "enabled" : "not configured").
-        Sending selected research links to the personal phone \(delivery ? "is enabled" : "needs setup").
+        Sending selected research links to the personal phone \(delivery ? "is enabled" : "needs a paired phone").
         For a second opinion the user can say "Think harder" before a question.
         Never confirm an action yourself. If a timer request reaches you, suggest the exact
         command "Set a pasta timer for ten minutes" instead of pretending to set a timer.
@@ -26,7 +26,7 @@ struct AssistantCapabilities {
             return reply
         }
         if words.hasPrefix("can you send"), words.contains("phone") || words.contains("link") {
-            return delivery ? "Yes. After a search, say “Send me the first one.”" : "I can send selected research links once phone delivery is set up."
+            return delivery ? "Yes. After a search, say “Send me the first one.”" : "I can send research links once you pair an iPhone. Say “pair my phone.”"
         }
         if ["can you browse", "can you browse the web", "can you search the web", "can you look things up"].contains(words) {
             return webSearch ? "Yes. Try asking me to compare two products." : "Web search needs setup. I can still look up places with Apple Maps."
@@ -35,7 +35,7 @@ struct AssistantCapabilities {
             return "Yes. Name an area or say “near me” to use your saved desk area or request location access."
         }
         if words == "can you give me a second opinion" {
-            return reasoning ? "Yes. Say “Think harder” before your question." : "Second opinions need cloud replies set up."
+            return reasoning ? "Yes. Say “Think harder” before your question." : "Second opinions need a Claude key."
         }
         return nil
     }
@@ -64,5 +64,24 @@ struct PlaceQuery {
         if namedArea { return raw }
         guard let area = desk ?? current else { return nil }
         return base + " in " + area
+    }
+}
+
+/// Whole phrases only, so questions that mention these words still get answered.
+nonisolated enum DeskCommand {
+    case mute, settings, pair
+
+    init?(_ text: String) {
+        switch text.lowercased().split(whereSeparator: { !$0.isLetter }).joined(separator: " ") {
+        case "mute", "mute yourself", "mute the microphone", "go mute", "stop listening": self = .mute
+        case "settings", "open settings", "open the settings", "show settings", "show me the settings": self = .settings
+        case "pair my phone", "pair my iphone", "pair a phone", "pair iphone", "pair phone", "connect my phone": self = .pair
+        default: return nil
+        }
+    }
+
+    static func isNo(_ text: String) -> Bool {
+        ["no", "nope", "no thanks", "don t", "don t allow", "do not allow", "decline", "stop", "cancel"]
+            .contains(text.lowercased().split(whereSeparator: { !$0.isLetter }).joined(separator: " "))
     }
 }

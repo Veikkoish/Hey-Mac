@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import CryptoKit
 
 struct PhoneRequest {
@@ -29,6 +28,8 @@ struct PhoneNote {
     let body: String
     let link: URL
     let title: String
+    /// What the companion shows. Links stay separate from the text there.
+    let item: DeskItem
 
     init?(research: Research, selection: String) {
         switch research {
@@ -56,7 +57,7 @@ struct PhoneNote {
             guard items.indices.contains(index) else { return nil }
             let branch = items[index]
             self.init(body: "Directions to " + branch.summary + "\n" + branch.directions.absoluteString,
-                      link: branch.directions, title: "Directions to " + branch.name)
+                      link: branch.directions, title: "Directions to " + branch.name, text: branch.summary)
         }
     }
 
@@ -65,11 +66,12 @@ struct PhoneNote {
         let index: Int
         switch selection {
         case "both" where items.count == 2, "all", "them", "results", "links", "comparison":
-            body = comparison.phoneSummary
             let picks = items.filter { comparison.recommendation.localizedCaseInsensitiveContains($0.title) }
             let main = picks.count == 1 ? picks[0] : items[0]
-            link = main.id
-            title = main.name
+            self.init(body: comparison.phoneSummary, link: main.id, title: main.name,
+                      item: DeskItem(kind: .result, title: items.map(\.name).joined(separator: " and "),
+                                     text: ([comparison.recommendation] + items.map { "\($0.name): \($0.detail)" }).joined(separator: "\n"),
+                                     links: items.map { .init(title: $0.name, url: $0.id) }))
             return
         case "that" where items.count == 1, "it" where items.count == 1, "first", "first one": index = 0
         case "second", "second one": index = 1
@@ -80,91 +82,50 @@ struct PhoneNote {
             index = matches[0]
         }
         guard items.indices.contains(index) else { return nil }
-        let item = items[index]
-        title = item.name
-        link = item.id
-        body = "\(item.name) — \(item.detail)\n\(item.name) \(link.absoluteString)"
+        let pick = items[index]
+        self.init(body: "\(pick.name) — \(pick.detail)\n\(pick.name) \(pick.id.absoluteString)",
+                  link: pick.id, title: pick.name, text: pick.detail)
     }
 
-    init(body: String, link: URL, title: String) {
-        self.body = body
-        self.link = link
-        self.title = title
+    private init(body: String, link: URL, title: String, item: DeskItem) {
+        (self.body, self.link, self.title, self.item) = (body, link, title, item)
+    }
+
+    init(body: String, link: URL, title: String, text: String) {
+        self.init(body: body, link: link, title: title, item: DeskItem(kind: .result, title: title, text: text, links: [.init(title: title, url: link)]))
     }
 }
 
+enum PhoneOutcome { case sent, queued, failed }
+
+/// One way to reach the user's everyday phone.
+protocol PhoneSender {
+    var isReady: Bool { get }
+    func send(_ note: PhoneNote) async -> PhoneOutcome
+}
+
+/// Sends a chosen result to the phone once. Nothing leaves without a request.
 final class PhoneDelivery {
     private var recent: [SHA256.Digest: Date] = [:]
+    private let senders: [any PhoneSender]
+
+    init(senders: [any PhoneSender]) { self.senders = senders }
+
+    var isReady: Bool { senders.contains { $0.isReady } }
 
     func send(_ note: PhoneNote) async -> String {
         guard note.body.contains(note.link.absoluteString), !note.title.isEmpty,
               note.body.unicodeScalars.count <= 1024, note.link.absoluteString.count <= 512,
               note.link.scheme == "https" else { return "I couldn't send those links intact. Try a smaller selection." }
+        guard let sender = senders.first(where: { $0.isReady }) else { return "No iPhone is paired yet, so I didn't send it." }
         recent = recent.filter { $0.value.timeIntervalSinceNow > -120 }
         let digest = SHA256.hash(data: Data(note.body.utf8))
-        guard recent[digest] == nil else { return "I already tried that recently. Check your phone." }
-        let fields = ["message": note.body, "url": note.link.absoluteString,
-                      "url_title": String(note.title.unicodeScalars.prefix(100))]
+        guard recent[digest] == nil else { return "I already sent that. Check your phone." }
         recent[digest] = Date()
-        do {
-            let result: (Data, Int)
-            #if targetEnvironment(simulator)
-            guard ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] != nil else {
-                return "Phone delivery is disabled on the simulator."
-            }
-            _ = try JSONSerialization.data(withJSONObject: fields)
-            result = (Data(#"{"status":1}"#.utf8), 200)
-            #else
-            guard ProcessInfo.processInfo.environment["HEYMAC_UI_TEST"] == nil,
-                  let credentials = Self.credentials() else {
-                recent[digest] = nil
-                return "Phone delivery isn't configured."
-            }
-            var request = URLRequest(url: URL(string: "https://api.pushover.net/1/messages.json")!, timeoutInterval: 10)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject: fields.merging(credentials) { a, _ in a })
-            let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-            defer { session.finishTasksAndInvalidate() }
-            let (data, response) = try await session.data(for: request)
-            result = (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
-            #endif
-            struct Receipt: Decodable { let status: Int }
-            if result.1 == 200, try JSONDecoder().decode(Receipt.self, from: result.0).status == 1 {
-                return "Pushover accepted the request."
-            }
-        } catch {}
-        return "I couldn't confirm acceptance. Check your phone before retrying."
-    }
-
-    // Provision once through a private Debug launch. Never bundle these keys.
-    static func credentials() -> [String: String]? {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Veikko.HeyMac.pushover", kSecAttrAccount as String: "personal"]
-        #if DEBUG
-        let env = ProcessInfo.processInfo.environment
-        if let token = env["PUSHOVER_APP_TOKEN"], let user = env["PUSHOVER_USER_KEY"],
-           !token.isEmpty, !user.isEmpty,
-           let data = try? JSONEncoder().encode(["token": token, "user": user]) {
-            let values: [String: Any] = [kSecValueData as String: data,
-                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-            let status = SecItemAdd(query.merging(values) { a, _ in a } as CFDictionary, nil)
-            if status == errSecDuplicateItem {
-                guard SecItemUpdate(query as CFDictionary, values as CFDictionary) == errSecSuccess else { return nil }
-            } else if status != errSecSuccess { return nil }
+        switch await sender.send(note) {
+        case .sent: return "It's on its way to your phone."
+        case .queued: return "I can't reach your phone right now. I'll send it as soon as I can."
+        case .failed: return "I couldn't confirm that it arrived. Check your phone before retrying."
         }
-        #endif
-        var item: CFTypeRef?
-        var read = query
-        read[kSecReturnData as String] = true
-        guard SecItemCopyMatching(read as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode([String: String].self, from: data)
     }
-}
-
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void) { completionHandler(nil) }
 }

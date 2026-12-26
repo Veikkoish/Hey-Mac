@@ -121,6 +121,7 @@ final class NamedTimers {
         let id = UUID()
         let name: String
         let seconds: Int
+        var date = Date()
     }
 
     func collectFinished(now: Date = Date()) -> [Finished] {
@@ -128,12 +129,21 @@ final class NamedTimers {
         guard !expired.isEmpty else { return [] }
         let items = expired.compactMap { name, date -> Finished? in
             guard let seconds = durations[name], now.timeIntervalSince(date) < 3600 else { return nil }
-            return Finished(name: name, seconds: seconds)
+            return Finished(name: name, seconds: seconds, date: date)
         }
         deadlines = deadlines.filter { $0.value > now }
         durations = durations.filter { deadlines[$0.key] != nil }
         save()
         return items
+    }
+
+    /// Removes every timer and its pending alert.
+    func clear() {
+        for name in deadlines.keys { alerts.remove(name: name) }
+        durations = [:]
+        deadlines = [:]
+        defaults?.removeObject(forKey: key)
+        defaults?.removeObject(forKey: durationKey)
     }
 
     private func save() {

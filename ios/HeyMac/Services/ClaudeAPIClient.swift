@@ -30,9 +30,10 @@ actor ClaudeAPIClient {
         mode: AnswerMode = .standard,
         placeRequest: Bool = false,
         systemPrompt: String? = nil,
+        answerTokens: Int? = nil,
         tools: [ClaudeTool] = [],
         executeTool: (@Sendable (String, String) async throws -> SearchResults)? = nil
-    ) -> (events: AsyncThrowingStream<StreamEvent, Error>, producer: Task<Void, Never>) {
+    ) -> AsyncThrowingStream<StreamEvent, Error> {
         let (events, continuation) = AsyncThrowingStream<StreamEvent, Error>.makeStream()
         let producer = Task {
             do {
@@ -57,10 +58,13 @@ actor ClaudeAPIClient {
                         && (searches > 0 || message == AnswerMode.followUp)
                         && message.range(of: #"(?i)\b(compare|comparison|trade.?offs?|conflicting|weigh|choose|reconsider)\b"#,
                                          options: .regularExpression) != nil
+                    // A forced search has nothing to show before its result.
+                    let show: (String) -> Void = { if !(placeRequest && round == 0) { continuation.yield(.textDelta($0)) } }
                     let response: [String: Any]
                     do {
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, forceSearch: placeRequest && round == 0, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed)
+                            tools: tools, forceSearch: placeRequest && round == 0, model: selectedModel, offerAdvisor: offer, beta: offer || advisorUsed,
+                            answerTokens: answerTokens, onText: show)
                     } catch {
                         try Task.checkCancellation()
                         guard offer || selectedModel != model else { throw error }
@@ -68,11 +72,13 @@ actor ClaudeAPIClient {
                         failed = true
                         selectedModel = model
                         response = try await postMessage(messages: messages, systemPrompt: systemPrompt,
-                            tools: tools, forceSearch: placeRequest && round == 0, model: model, offerAdvisor: false, beta: false)
+                            tools: tools, forceSearch: placeRequest && round == 0, model: model, offerAdvisor: false, beta: false,
+                            answerTokens: answerTokens, onText: show)
                     }
 
                     try Task.checkCancellation()
                     let stopReason = response["stop_reason"] as? String ?? "end_turn"
+                    if stopReason == "refusal" { throw ClaudeError.refused }
                     let content = response["content"] as? [[String: Any]] ?? []
                     for block in content {
                         if block["type"] as? String == "server_tool_use", block["name"] as? String == "advisor" {
@@ -188,17 +194,6 @@ actor ClaudeAPIClient {
                     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw ClaudeError.invalidResponse
                     }
-                    #if DEBUG
-                    if let fixture, ["partial", "stage"].contains(fixture.name) {
-                        continuation.yield(.textDelta(String(text.prefix(5))))
-                        await fixture.waitForRelease()
-                        continuation.yield(.textDelta(String(text.dropFirst(5))))
-                    } else {
-                        continuation.yield(.textDelta(text))
-                    }
-                    #else
-                    continuation.yield(.textDelta(text))
-                    #endif
                     continuation.yield(.complete(notice + text, nil))
                     continuation.finish()
                     return
@@ -210,7 +205,7 @@ actor ClaudeAPIClient {
             }
         }
         continuation.onTermination = { _ in producer.cancel() }
-        return (events, producer)
+        return events
     }
 
     private static func jsonString(from object: Any) -> String {
@@ -229,7 +224,8 @@ actor ClaudeAPIClient {
         messages: [[String: Any]],
         systemPrompt: String?,
         tools: [ClaudeTool],
-        forceSearch: Bool, model: String, offerAdvisor: Bool, beta: Bool
+        forceSearch: Bool, model: String, offerAdvisor: Bool, beta: Bool,
+        answerTokens: Int?, onText: (String) -> Void
     ) async throws -> [String: Any] {
         var request = URLRequest(url: baseURL)
         request.httpMethod = "POST"
@@ -239,12 +235,12 @@ actor ClaudeAPIClient {
         request.timeoutInterval = 60
 
         // Tool rounds need headroom for JSON; spoken answers stay short via the system prompt.
-        let maxTokens = tools.isEmpty ? 120 : 768
+        let maxTokens = answerTokens ?? (tools.isEmpty ? 120 : 768)
 
         var body: [String: Any] = [
             "model": model,
             "max_tokens": maxTokens,
-            "stream": false,
+            "stream": true,
             "messages": messages,
         ]
 
@@ -263,26 +259,68 @@ actor ClaudeAPIClient {
 
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response): (Data, URLResponse)
         #if DEBUG
-        if let fixture {
-            (data, response) = try await fixture.data(for: request)
-        } else {
-            (data, response) = try await URLSession.shared.data(for: request)
-        }
-        #else
-        (data, response) = try await URLSession.shared.data(for: request)
+        if let fixture { return try await Self.assemble(fixture.lines(for: request), onText: onText) }
         #endif
-        guard let http = response as? HTTPURLResponse else {
-            throw ClaudeError.invalidResponse
-        }
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ClaudeError.invalidResponse }
         guard http.statusCode == 200 else {
-            throw ClaudeError.httpError(http.statusCode)
+            var body = Data()
+            for try await byte in bytes.prefix(8192) { body.append(byte) }
+            throw ClaudeError(status: http.statusCode, body: body)
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ClaudeError.invalidResponse
+        return try await Self.assemble(bytes.lines, onText: onText)
+    }
+
+    /// Rebuilds a complete message from server-sent events. Each event is one data line.
+    static func assemble<Lines: AsyncSequence>(_ lines: Lines, onText: (String) -> Void) async throws -> [String: Any] where Lines.Element == String {
+        var blocks: [[String: Any]] = []
+        var inputs: [Int: String] = [:]
+        var stopReason: String?
+        for try await line in lines {
+            try Task.checkCancellation()
+            guard line.hasPrefix("data:"),
+                  let event = try? JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String: Any] else { continue }
+            let index = event["index"] as? Int ?? -1
+            let delta = event["delta"] as? [String: Any] ?? [:]
+            switch event["type"] as? String {
+            case "content_block_start":
+                guard index == blocks.count, let block = event["content_block"] as? [String: Any] else { throw ClaudeError.invalidResponse }
+                blocks.append(block)
+                if block["type"] as? String == "text", let text = block["text"] as? String, !text.isEmpty { onText(text) }
+            case "content_block_delta":
+                guard blocks.indices.contains(index) else { throw ClaudeError.invalidResponse }
+                if let text = delta["text"] as? String {
+                    blocks[index]["text"] = (blocks[index]["text"] as? String ?? "") + text
+                    onText(text)
+                } else if let part = delta["partial_json"] as? String {
+                    inputs[index, default: ""] += part
+                } else if let citation = delta["citation"] {
+                    blocks[index]["citations"] = (blocks[index]["citations"] as? [Any] ?? []) + [citation]
+                }
+            case "content_block_stop":
+                guard let json = inputs[index], !json.isEmpty else { continue }
+                // Cut off by the token limit. The stop reason decides what happens next.
+                blocks[index]["input"] = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]) ?? [:]
+            case "message_delta": stopReason = delta["stop_reason"] as? String ?? stopReason
+            case "message_stop": return ["content": blocks, "stop_reason": stopReason ?? "end_turn"]
+            case "error": throw ClaudeError(status: 200, body: Data(line.dropFirst(5).utf8))
+            default: continue
+            }
         }
-        return json
+        try Task.checkCancellation()
+        // Half an answer is not an answer.
+        throw URLError(.networkConnectionLost)
+    }
+
+    /// Free request that spends no tokens. Throws if the key doesn't work.
+    static func check(key: String) async throws {
+        var request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/models?limit=1")!, timeoutInterval: 15)
+        request.setValue(key, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ClaudeError(status: status, body: data) }
     }
 }
 
@@ -373,35 +411,24 @@ nonisolated struct ClaudeTool: @unchecked Sendable {
     )
 }
 
-enum StreamEvent: Sendable {
+nonisolated enum StreamEvent: Sendable {
     case textDelta(String)
     case toolCall(name: String, inputJSON: String)
     case complete(String, Research?)
 }
 
-enum ClaudeError: Error, LocalizedError {
+nonisolated enum ClaudeError: Error {
     case invalidResponse
-    case httpError(Int)
-    case noAPIKey
+    case refused
+    case api(status: Int, type: String, message: String)
     case toolExecutionUnavailable
     case tooManyToolRounds
     case unknownTool(String)
 
-    var errorDescription: String? {
-        switch self {
-        case .invalidResponse:
-            return "I couldn’t verify that answer. Try again."
-        case .httpError(let code):
-            return "Reply unavailable (HTTP \(code))"
-        case .noAPIKey:
-            return "No API key configured — add ANTHROPIC_API_KEY to ios/.env"
-        case .toolExecutionUnavailable:
-            return "Claude requested a tool but none is configured"
-        case .tooManyToolRounds:
-            return "Too many tool rounds — giving up"
-        case .unknownTool(let name):
-            return "Unknown tool: \(name)"
-        }
+    init(status: Int, body: Data) {
+        let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let error = json?["error"] as? [String: Any]
+        self = .api(status: status, type: error?["type"] as? String ?? "", message: error?["message"] as? String ?? "")
     }
 }
 
@@ -428,6 +455,43 @@ actor ServiceFixture {
 
     private static func keyboardResult(page: Int) -> String {
         #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"pick","name":"compare_products","input":{"products":[{"title":"Alpha","variant":"FI","page":2,"detail":"quieter","sources":[]},{"title":"Beta","variant":"FI","page":\#(page),"detail":"longer battery","sources":[]}],"recommendation":"Pick Alpha for quiet."}}]}"#
+    }
+
+    /// The scripted message as the events the API would stream.
+    func lines(for request: URLRequest) async throws -> AsyncThrowingStream<String, Error> {
+        let (data, _) = try await data(for: request)
+        guard let message = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotParseResponse) }
+        let (lines, continuation) = AsyncThrowingStream<String, Error>.makeStream()
+        func emit(_ event: [String: Any]) throws {
+            continuation.yield("data: " + String(decoding: try JSONSerialization.data(withJSONObject: event), as: UTF8.self))
+        }
+        Task {
+            do {
+                for (index, block) in (message["content"] as? [[String: Any]] ?? []).enumerated() {
+                    var start = block
+                    var deltas: [[String: Any]] = []
+                    if let text = block["text"] as? String {
+                        start["text"] = ""
+                        let cut = ["partial", "stage"].contains(name) ? 5 : text.count
+                        deltas = [String(text.prefix(cut)), String(text.dropFirst(cut))].filter { !$0.isEmpty }.map { ["type": "text_delta", "text": $0] }
+                    } else if block["type"] as? String == "tool_use", let input = block["input"] {
+                        start["input"] = [String: Any]()
+                        let json = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+                        deltas = [String(json.prefix(7)), String(json.dropFirst(7))].map { ["type": "input_json_delta", "partial_json": $0] }
+                    }
+                    try emit(["type": "content_block_start", "index": index, "content_block": start])
+                    for (number, delta) in deltas.enumerated() {
+                        if number > 0, block["text"] != nil { await waitForRelease() }
+                        try emit(["type": "content_block_delta", "index": index, "delta": delta])
+                    }
+                    try emit(["type": "content_block_stop", "index": index])
+                }
+                try emit(["type": "message_delta", "delta": ["stop_reason": message["stop_reason"] ?? "end_turn"]])
+                try emit(["type": "message_stop"])
+                continuation.finish()
+            } catch { continuation.finish(throwing: error) }
+        }
+        return lines
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {

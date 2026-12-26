@@ -1,24 +1,44 @@
 # Hey Mac
 
-Hey Mac is a voice assistant built into a miniature, 3D-printed iMac G4. An iPhone XS runs the assistant and displays its animated face.
+Hey Mac turns an old iPhone into a talking face for your desk. It answers
+questions, runs timers and sends links to your everyday iPhone, which runs the
+same app for typed chat. It was made for a miniature 3D-printed iMac G4 and also
+works on any phone stand.
 
 <img src="docs/images/hey-mac.png" width="440" alt="Hey Mac with a smiling blue face on a curved chrome arm and white dome base">
 
-The app and enclosure are still in development. [Browse the current STL files](hardware/Exports).
+You bring your own [Claude API key](https://platform.claude.com/settings/keys).
+OpenAI (a nicer voice) and Tavily (web search) are optional. Keys stay in the
+iPhone's Keychain. [What goes where](docs/PRIVACY.md).
+
+The app and enclosure are still in development and not in the App Store yet.
+[Browse the current STL files](hardware/Exports).
+
+## Try it
+
+With Xcode 26 and iOS 18.6 or later, open `ios/HeyMac.xcodeproj` and run it, or:
+
+```bash
+./ios/run.sh
+```
+
+Setup asks how you use the phone:
+
+- **On my desk** is the face. Say “Hey Mac”, or tap it. Pick the printed iMac or
+  a regular stand.
+- **My everyday iPhone** is chat, past chats and what your desk sends.
+
+To connect two iPhones, run the [relay](relay/README.md) somewhere both can
+reach. It passes messages it can't read.
 
 ## Layout
 
 ```
-ios/            iOS app and Xcode project
-animations/     Python scripts for generating face animations
-  assets/       Videos and animation manifest bundled with the app
-hardware/       Printable shell parts in Exports/
-docs/           Implementation plan and mounted-device checks
+ios/            The app, for both roles
+relay/          Server that connects the two iPhones, and the push gateway
+docs/           Product plan, UX drafts and reviews, privacy, device checks
+animations/     Python scripts for the face animations
+hardware/       Printable shell parts
 ```
 
-## Building the app
-
-Copy `ios/.env.example` to `ios/.env` and set `ANTHROPIC_API_KEY` for live replies and `OPENAI_API_KEY` for text-to-speech.
-Open `ios/HeyMac.xcodeproj` in Xcode and run the HeyMac scheme on iOS 18.6 or later.
-
-API keys are bundled into the app. Keep builds with personal keys private.
+[How it's built](docs/PRODUCT_PLAN.md) · [App development](ios/README.md)

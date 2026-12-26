@@ -1,9 +1,6 @@
 import Foundation
 import AVFoundation
 
-// Standalone checks compile the pure app models without provider clients.
-enum ClaudeError: Error { case invalidResponse }
-
 let pages = ["a","b"].compactMap { SearchPage(["url":"https://shop.example/" + $0]) }
 let comparison = try Comparison(json: """
 {"recommendation":"Pick Beta for quiet.","products":[
@@ -146,3 +143,67 @@ for phrase in ["Dismiss!", "Cancel", "Okay", "OK.", "thanks", "Thank you"] {
 precondition(AlarmAction("repeat") == .restart && AlarmAction("don't repeat") == nil)
 precondition(PlaceQuery("Find a nearby restaurant")?.resolved(desk: "Kallio", current: nil) == "Find a restaurant in Kallio")
 precondition(ReplyText.clean("*Important*\nKeep this.") == "*Important*\nKeep this.")
+
+// Streamed events rebuild the message the tool loop works with.
+func stream(_ lines: [String]) -> AsyncStream<String> {
+    AsyncStream { output in
+        lines.forEach { output.yield($0) }
+        output.finish()
+    }
+}
+var shown = ""
+let rebuilt = try await ClaudeAPIClient.assemble(stream([
+    "event: message_start", #"data: {"type":"message_start","message":{"content":[]}}"#,
+    #"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#, #"data: {"type":"ping"}"#,
+    #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let "}}"#,
+    #"data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"me look"}}"#,
+    #"data: {"type":"content_block_stop","index":0}"#, #"data: {"type":"something_new","index":9}"#,
+    #"data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t","name":"search_web","input":{}}}"#,
+    #"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":""}}"#,
+    #"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query\":"}}"#,
+    #"data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"älä\"}"}}"#,
+    #"data: {"type":"content_block_stop","index":1}"#,
+    #"data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#, #"data: {"type":"message_stop"}"#
+])) { shown += $0 }
+let blocks = rebuilt["content"] as! [[String: Any]]
+precondition(shown == "Let me look" && blocks[0]["text"] as? String == shown && rebuilt["stop_reason"] as? String == "tool_use")
+precondition((blocks[1]["input"] as? [String: Any])?["query"] as? String == "älä")
+do {
+    _ = try await ClaudeAPIClient.assemble(stream([#"data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Half"}}"#])) { _ in }
+    preconditionFailure("A cut connection must not look finished")
+} catch { precondition(ClaudeBrain.explain(error) as? BrainError == .unreachable) }
+do {
+    _ = try await ClaudeAPIClient.assemble(stream([#"data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#])) { _ in }
+    preconditionFailure("A streamed error must fail")
+} catch { precondition(ClaudeBrain.explain(error) as? BrainError == .busy) }
+for (status, type, message, expected) in [(401, "authentication_error", "invalid x-api-key", BrainError.badKey), (529, "overloaded_error", "", .busy),
+                                          (429, "rate_limit_error", "", .busy), (402, "billing_error", "", .noCredit),
+                                          (400, "invalid_request_error", "Your credit balance is too low", .noCredit),
+                                          (400, "invalid_request_error", "bad", .unverified)] {
+    let body = try JSONSerialization.data(withJSONObject: ["type": "error", "error": ["type": type, "message": message]])
+    precondition(ClaudeBrain.explain(ClaudeError(status: status, body: body)) as? BrainError == expected)
+}
+precondition(ClaudeBrain.explain(URLError(.notConnectedToInternet)) as? BrainError == .offline)
+precondition(ClaudeBrain.explain(URLError(.cancelled)) is CancellationError)
+
+precondition(both.item.links.count == 2 && !both.item.text.contains("https") && both.item.title == "Alpha FI and Beta FI")
+precondition(second.item.links == [.init(title: "Beta FI", url: pages[1].url)])
+
+precondition(DeskCommand("Open settings!") == .settings && DeskCommand("Mute.") == .mute && DeskCommand("Pair my iPhone") == .pair)
+precondition(DeskCommand("How do I open settings on a Mac?") == nil && DeskCommand("mute swans") == nil)
+precondition(DeskCommand.isNo("Don't allow") && DeskCommand.isNo("No!") && !DeskCommand.isNo("no idea, yes") && !DeskCommand.isNo("yes"))
+
+var chat = Chat(title: Chat.title(for: "What should I cook tonight with eggs and spinach and some rice?\nThanks"))
+precondition(chat.title == "What should I cook tonight with eggs and…")
+chat.messages = [.init(author: .user, text: "lost question"), .init(author: .user, text: "One"), .init(author: .assistant, text: "Two"), .init(author: .user, text: "Three")]
+precondition(chat.history.messages.map { $0["content"] } == ["One", "Two"])
+let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+Saved<Chat>("chats", folder: folder).items = [chat]
+precondition(Saved<Chat>("chats", folder: folder).items == [chat])
+try Data("{broken".utf8).write(to: folder.appending(path: "chats.json"))
+precondition(Saved<Chat>("chats", folder: folder).items.isEmpty)
+precondition(FileManager.default.fileExists(atPath: folder.appending(path: "chats.json.damaged").path))
+try FileManager.default.removeItem(at: folder)
+_ = await clock.apply(.start("tea", 60), now: zero)
+clock.clear()
+precondition(clock.deadlines.isEmpty)

@@ -56,12 +56,17 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     @Published private(set) var lastError: String?
 
     /// True when an OpenAI key is present (cloud path attempted).
-    var usesCloudTTS: Bool { !openAIKey.isEmpty }
+    var usesCloudTTS: Bool { settings.services.contains(.openai) }
 
     private let synthesizer = AVSpeechSynthesizer()
-    private let preferredLocalVoice: AVSpeechSynthesisVoice?
-    private let openAIKey: String
-    private let localVoiceDescription: String
+    private let settings: AppSettings
+    private let bestVoice: AVSpeechSynthesisVoice?
+    private var preferredLocalVoice: AVSpeechSynthesisVoice? {
+        settings.localVoice.flatMap(AVSpeechSynthesisVoice.init(identifier:)) ?? bestVoice
+    }
+    private var localVoiceDescription: String {
+        preferredLocalVoice.map { "\($0.name) · \($0.language) · \(Self.qualityLabel($0.quality))" } ?? "system default"
+    }
     private var activeUtterance: AVSpeechUtterance?
     private var audioPlayer: AVAudioPlayer?
     private var speakTask: Task<Void, Never>?
@@ -76,20 +81,15 @@ class SpeechSynthesizer: NSObject, ObservableObject {
     Keep energy light and approachable.
     """
 
-    override init() {
-        openAIKey = AppConfig.openAIAPIKey
-        preferredLocalVoice = Self.bestAvailableEnglishVoice()
-        if let voice = preferredLocalVoice {
-            localVoiceDescription = "\(voice.name) · \(voice.language) · \(Self.qualityLabel(voice.quality))"
-        } else {
-            localVoiceDescription = "system default"
-        }
+    init(settings: AppSettings) {
+        self.settings = settings
+        bestVoice = Self.bestAvailableEnglishVoice()
         super.init()
         synthesizer.delegate = self
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
                                                name: AVAudioSession.interruptionNotification, object: nil)
 
-        if !openAIKey.isEmpty {
+        if usesCloudTTS {
             voiceDescription = "OpenAI \(Self.openAIVoice) · \(Self.openAIModel)"
         } else {
             voiceDescription = localVoiceDescription
@@ -197,7 +197,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/audio/speech")!)
         request.httpMethod = "POST"
         request.timeoutInterval = 30
-        request.setValue("Bearer \(openAIKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(settings.key(.openai))", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let body: [String: Any] = [
@@ -227,6 +227,9 @@ class SpeechSynthesizer: NSObject, ObservableObject {
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92
         utterance.pitchMultiplier = 1.0
         utterance.volume = 1.0
+        #if DEBUG
+        if Launch.has("quiet") { utterance.volume = 0 }
+        #endif
 
         isSpeaking = true
         activeUtterance = utterance

@@ -42,3 +42,43 @@ designer's reasoning. High means someone gets stuck, is misled or loses data.
 ## Drafts, round 3 · ready
 
 All four resolved, nothing new at high or medium.
+
+## Implementation, round 1 · not ready
+
+Real simulator screenshots of both roles. 1 high and 11 medium.
+
+| ID | Finding | Change |
+|---|---|---|
+| H1 high | Pairing was the main path, but there is no public relay | Typing a key comes first until a relay is known. Relay pages explain it, link the guide and offer a way on without |
+| M1 | Desk key page assumed people know API keys | Cost, credit and a code to make the key on another device |
+| M2 | “Continue without” looked like the main button while waiting | Waiting line, both buttons secondary |
+| M3 | Unanswered questions got lost in a chat | “Not answered · Ask again” |
+| M4 | The face alone gave no cue | A hint and activity labels for the first three conversations |
+| M5 | Largest text broke chat rows and consent | Titles wrap, buttons follow the text |
+| M6 | Desk consent hid half its list | All six services on one screen, Apple speech recognition included |
+| M7 | Cancel was unreadable in the desk's alerts | Light appearance while settings are open |
+| M8 | Weak contrast | Darker grey, darker wallpaper behind text |
+| M9 | Small answers and countdowns on the desk | Larger |
+| M10 | Relay errors were jargon | Says what a relay is and what to check, one Try again |
+| M11 | A shared key stayed on the desk after unpairing | It goes when the pairing ends |
+
+## Implementation, round 2 · not ready
+
+9 of those 12 resolved in full, M1, M4 and M8 partly. 3 medium.
+
+| ID | Finding | Change |
+|---|---|---|
+| R1 | “Copy it and paste it here” doesn't work across devices for everyone | Says what copying needs, and the code opens the console here when tapped |
+| R2 | Listening, thinking and searching look alike | Labels for the first three conversations in the shell, always on a stand. Hidden while a countdown is on screen |
+| R3 | Red error text, empty state and three desk screens too faint | Darker red and grey, dimmed wallpaper |
+
+Also changed: Apple's part in speech recognition is spelled out, a privacy
+policy link on the desk, large text on the desk consent page, and web search
+wording. Left as is: “Muted · Tap to unmute” and iOS's own grey setting values.
+
+## Implementation, round 3 · ready
+
+All medium findings resolved. Low findings fixed after it: the desk key page says
+again where the key stays, its code says it can be tapped, and denied microphone
+access names both switches. Left open: a distinct listening face, which needs new
+artwork, a fade where large text scrolls on the desk, and the wording of “Muted”.

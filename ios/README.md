@@ -1,36 +1,29 @@
-# Hey Mac - iOS Desk Assistant
+# Hey Mac app
 
-Real-time facial expression animation system for iPhone Xs running as a miniature iMac G4 desk assistant.
+One app with two roles, chosen in setup and changeable in Settings.
 
-## Target hardware
+- **Desk**: landscape, voice first, built for an iPhone Xs (iOS 18.7) in the
+  printed iMac G4, or any iPhone on a stand.
+- **Companion**: portrait, typed chat, past chats and what the desk sends.
 
-**iPhone Xs running iOS 18.7.7.** iPhone-only, landscape-only. Xcode deployment target is iOS 18.6.
-(iPhone Xs, not iPhone X — the X cannot go past iOS 16.)
-
-## Project Structure
+iPhone only, iOS 18.6 or later.
 
 ```
-ios/
-├── HeyMac.xcodeproj
-├── Info.plist                      # App configuration (GENERATE_INFOPLIST_FILE is NO)
-├── HeyMac/
-│   ├── Models/
-│   │   ├── Expression.swift        # Data models
-│   │   └── ExpressionManager.swift # State machine
-│   ├── Services/
-│   │   ├── ClaudeAPIClient.swift
-│   │   ├── SpeechRecognizer.swift  # SFSpeechRecognizer + AVAudioEngine
-│   │   └── SpeechSynthesizer.swift
-│   ├── Config/
-│   │   └── AppConfig.swift         # Model + Secrets.plist loader
-│   ├── ViewModels/
-│   │   └── AssistantViewModel.swift
-│   ├── Views/
-│   │   └── AnimationPlayer.swift   # Video player component
-│   ├── ContentView.swift           # Main UI
-│   └── HeyMacAppApp.swift          # App entry point
-└── README.md
+HeyMac/
+  App/         Entry point, shared state, notifications, orientation
+  Brain/       The boundary to whatever does the thinking
+  Peer/        Pairing, encryption and the relay connection
+  Config/      Name and links (Brand), settings, Keychain
+  Models/      Chats, timers, search results, commands
+  Services/    Claude, search, speech, places, timers
+  ViewModels/  AssistantViewModel (desk), ChatSession (companion)
+  Views/       Desk, Companion, Setup, Shared
 ```
+
+To add another backend, such as a remote agent, implement `Brain` and return it
+from `AppSettings.makeBrain()`. It gets text, history and a style, and streams
+status, text, links, approval requests and a final reply. No view changes.
+`ScriptedBrain` is a small example that uses all of them.
 
 Animation assets are not stored here. `../animations/assets/videos/` and
 `../animations/assets/animations_manifest.json` are pulled into the app bundle as folder
@@ -61,29 +54,28 @@ bundled on the next build.
 Open `HeyMac.xcodeproj`. Nothing else to configure — sources are a synchronized folder group and
 the animation assets are already wired into Copy Bundle Resources.
 
-### 3. Target configuration (already set)
+### 3. Keys
 
-- Deployment Target: iOS 18.6
-- Device: iPhone Xs on iOS 18.7.7, landscape only, iPhone-only
-- Bundle Identifier: `Veikko.HeyMac`
+Enter them in the app. They go to the Keychain. Nothing from `.env` is ever
+built in, and `./check-release.sh` verifies that for a Release build.
 
-### 4. API keys
+To skip pasting keys into a simulator, copy `.env.example` to `.env` and run
+`./run.sh desk --keys`. `HEYMAC_DEMO=brain ./run.sh companion` answers without
+any key or network.
 
-Put keys in `ios/.env` (gitignored). Do not enter them in the app UI.
+Without an OpenAI key, speech uses the iPhone's own voices. Without a Tavily
+key there is no general web search, but places work through Apple Maps.
 
-```bash
-cd ios
-cp .env.example .env
-# edit .env and set:
-# ANTHROPIC_API_KEY=sk-ant-...   # required (Claude)
-# OPENAI_API_KEY=sk-...          # recommended (natural TTS via gpt-4o-mini-tts)
-# TAVILY_API_KEY=tvly-...        # optional (live web search via Claude tool use)
-```
+### 4. Pairing and notifications
 
-Without `OPENAI_API_KEY`, speech falls back to Apple's local `AVSpeechSynthesizer`
-(often a robotic compact voice on the simulator).
+Run the [relay](../relay/README.md), then use its address on the desk.
+Simulators can use `http://localhost:8787`. The simulator can't scan, so use
+Share code or `xcrun simctl openurl booted '<link>'`.
 
-Without `TAVILY_API_KEY`, general web search is unavailable. Recognized place requests use Apple Maps local search instead.
+Push on a real iPhone needs a paid Apple Developer team. Enable Push
+Notifications for the App ID, then build with
+`PUSH_ENTITLEMENTS=Push.entitlements` in the target's build settings. It is off
+for devices by default so that the app builds with a free team.
 
 During an active session Claude receives up to four prior exchanges and the
 latest product comparison with source excerpts. Cancel the chat, mute or
@@ -94,28 +86,21 @@ and send me both”. With multiple options, repeat the full send command
 after clarification. Identical payloads are suppressed for two minutes
 within the running app. Acceptance does not guarantee receipt.
 
-Pushover uses a separate device-only Keychain item. On a private physical
-Debug launch, provide PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY as temporary
-process environment variables from a private launcher. Remove them after
-launch. Never save them in shared schemes. The build does not import these
-values from .env. Release reads Keychain only. Simulator sends are disabled
-except for synthetic receipts in offline UI tests.
+Pushover remains for developers only: a Debug build on a real device sends
+there when launched with PUSHOVER_APP_TOKEN and PUSHOVER_USER_KEY in its
+environment. Release builds don't contain it.
 
-The build (`./run.sh` or Xcode) runs `scripts/generate_secrets.sh`, which writes
-`HeyMac/Config/Secrets.plist` into the app bundle. Claude model: **claude-haiku-4-5**.
-
-Smoke-test Claude without launching the app:
-
-```bash
-cd ios
-python3 scripts/smoke_test_claude.py
-```
+`python3 scripts/smoke_test_claude.py` makes one small paid request with the key
+in `.env`, without the app.
 
 ### 5. Build and Run
 
 ```bash
-cd ios
 ./run.sh
+```
+
+```bash
+./run.sh companion
 ```
 
 Or open `HeyMac.xcodeproj` in Xcode. Real device recommended for performance testing.
@@ -168,12 +153,12 @@ Headphones appear and the conversation closes. Tap **Muted · Tap to unmute**
 to return to standby. Tapping the face while muted keeps the microphone off.
 
 The front shell opening in `hardware/Exports/Disp-front.stl` measures about
-123.6 × 59.2 mm. The layout reserves 9% on each side of the landscape screen
-for the bezel, corners and alignment. Only the background extends to the edges.
+123.6 × 59.2 mm. The printed iMac layout reserves 9% on each side of the
+landscape screen for the bezel, corners and alignment. Only the background extends
+to the edges. The stand layout uses the whole screen.
 
-### API Control (Future)
-
-Add HTTP server to accept expression change requests from Home Assistant or other services.
+Tap beside the face for Mute and Settings, or say “mute” or “open settings”. On a
+stand both are always visible. Tap a countdown to cancel its timer.
 
 ## Technical Details
 
@@ -203,12 +188,23 @@ Add HTTP server to accept expression change requests from Home Assistant or othe
 ## Future Enhancements
 
 - [x] Web search tool (Tavily + Claude tool use)
-- [ ] HTTP API for remote control
-- [ ] Home Assistant integration
 - [ ] More expressions (thinking, confused, excited)
 - [x] Speech-driven mouth movement
 - [ ] Servo control for screen tilt
 
+
+## Tests
+
+None of these use keys, live services or a microphone.
+
+| | |
+|---|---|
+| `./check-models.sh` | Commands, timers, streaming, errors, stored chats |
+| `./check-peer.sh` | The pairing code against a real local relay |
+| `./test.sh` | UI on an iPhone Xs simulator |
+| `DESTINATION='platform=iOS Simulator,name=<an iPhone 17 simulator>' TEST_VIDEO=off ./test.sh -only-testing:HeyMacUITests/CompanionTests` | UI of the everyday iPhone |
+| `./test-pair.sh` | Two simulators and a local relay: pair, send, push, outage, unpair |
+| `./check-release.sh` | A Release build has no keys or test code |
 
 ## Offline UI regression tests
 
@@ -280,7 +276,7 @@ and “Cancel the tea timer”. Repeat the full command with a different name
 if a timer already exists. Up to 20 names and seven days per duration.
 The countdown shows the next three timers and a count of the rest.
 Mute and chat cancellation leave timers running. While the app is active,
-a repeating two-note chime and Cancel and Repeat buttons appear at expiry.
+a repeating two-note chime and Stop and Repeat buttons appear at expiry.
 Say “dismiss”, “cancel”, “OK”, “thanks” or “repeat” without a wake word.
 Repeat uses the full duration including extensions. When muted, use the
 buttons. Allow notifications for background alerts. If denied, foreground

@@ -27,15 +27,6 @@ class SpeechRecognizer: ObservableObject {
     /// How long transcript must stay unchanged before treating speech as finished.
     private let silenceTimeout: TimeInterval = 2.0
 
-    /// Request authorization for speech recognition
-    func requestAuthorization() async -> Bool {
-        await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status == .authorized)
-            }
-        }
-    }
-
     /// Start continuous listening (restarts after each utterance / timeout).
     func startListening() throws {
         shouldKeepListening = true

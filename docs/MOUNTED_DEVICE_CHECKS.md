@@ -17,11 +17,29 @@ power connection and room noise. Mark each check pass, fail or untested.
 | Silence and recovery | Leave the phone in standby for several minutes. Wake it, ask a question and try a one-word follow-up. Wait 46 seconds after playback and speak without waking it. | Listening survives idle recognition restarts. The short follow-up works. The last phrase stays off screen. |
 | Rapid unmute | Mute mid-reply, unmute immediately and ask a new question. Repeat with each voice path. | The previous reply stays dismissed. Its completion cannot end the new reply. |
 | Idle power | Compare equal 30-minute unplugged idle runs with Reduce Motion on and off at fixed brightness. Record battery change and thermal warnings. | The display remains responsive. Record screen sleep, heat or missed wakes and compare energy use in Instruments. |
-| Phone selection | With delivery unconfigured, compare two products and say “Send me that”, then “Send me both”. | Clarifies first, then reports missing setup. Leave live testing off pending explicit permission. |
+| Phone selection | With no iPhone paired, compare two products and say “Send me that”, then “Send me both”. | Clarifies first, then offers Pair iPhone. |
 | Places | Ask for a hardware store near Kallio and check the branch address, holiday hours and any stated distance against the store. | No assumed GPS position or ETA. Verify exact Maps destination on receiving phone only after explicit live approval. |
 | Named timers | Allow local alerts. Start two timers offline, extend one, mute, relaunch and check remaining times. Cancel just one. Repeat with permission denied. | Only one alert at the revised deadline, no canceled alert. Check sound with the mic active and locked. Denial is spoken honestly. |
 | Second opinion | With API access and a cost budget, compare the same product question using default, “Think harder” and “Consult an advisor”. | Time each response, check exact variants and evidence, compare usage and listen for one concise reply. Verify the next question uses the default. Do not send. |
 | Capability answers | Ask “What are you able to do?” and “Can you send links to my phone?” | Describes current setup and gives an example. No action starts. |
 | Nearby search | Try Helsinki with permission denied, then “near me” using the saved area and a one-time approximate fix. Change the town in a follow-up. | Named area works without GPS. No fabricated places or hours. Verify provider results against real branches. |
 | Timer voice | Set a ten-minute pasta timer. Repeat offline and after reconnecting. Remain silent at two speaker levels. | Normal voice when configured online, local voice offline. No stage directions or echo. Countdown remains visible in standby and mute. |
-| Alarm controls | Start two short timers. Try Cancel and Repeat, then “dismiss”, “cancel”, “OK”, “thanks” and “repeat”. Try mute and background separately. | One foreground chime loop, prompt silence on dismissal and a full interval on repeat. No stray command or second foreground alert. Check system notification when backgrounded. |
+| Alarm controls | Start two short timers. Try Stop and Repeat, then “dismiss”, “cancel”, “OK”, “thanks” and “repeat”. Try mute and background separately. | One foreground chime loop, prompt silence on dismissal and a full interval on repeat. No stray command or second foreground alert. Check system notification when backgrounded. |
+
+## Two iPhones
+
+Needs a relay both phones can reach. See the [relay guide](../relay/README.md).
+None of this can be tested in a simulator.
+
+| Check | Procedure | Expected result |
+|---|---|---|
+| First run | Install on both phones and go through setup with the desk already in the shell. | Every button is reachable inside the bezel. The iOS prompts match their explanations. |
+| Scan | Pair with the camera at the distance the desk sits. Repeat at low brightness. | The code reads in a few seconds. The camera stops afterwards. |
+| Local network | Use a relay at `http://<address>:8787` on the same Wi-Fi. | iOS asks for local network access once. Pairing works after allowing, and explains itself after declining. |
+| Share code | Send the link by AirDrop and open it. | The companion names the desk and asks before pairing. |
+| Delivery | “Compare two keyboards and send me both”, companion open, then closed. | Arrives at once when open, on next opening when closed. |
+| Push | With a relay that has APNs set up, close the companion and finish a timer on the desk. | One notification without the content. Tapping it opens From desk. |
+| Standby | Leave the desk on for a day. | Screen stays on, no heat or missed wakes, still connected to the relay. |
+| Network change | Move the companion from Wi-Fi to mobile data. Restart the relay. | Reconnects by itself. Nothing is lost or doubled. |
+| Unpair | Unpair on the companion while the desk is off, then turn it on. | The desk says who ended it and its shared Claude key is gone. |
+| VoiceOver | Go through setup, a chat and pairing with VoiceOver on. | Everything is announced and reachable. Replies are read once. |

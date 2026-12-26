@@ -45,7 +45,8 @@ nonisolated enum PeerError: Error, Equatable {
 }
 
 /// What the desk shows as a QR code or shares as a link.
-nonisolated struct PairingOffer: Equatable, Sendable {
+nonisolated struct PairingOffer: Equatable, Sendable, Identifiable {
+    var id: String { mailbox }
     let relay: URL
     let mailbox: String
     let deskKey: Data

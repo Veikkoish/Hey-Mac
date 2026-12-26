@@ -320,13 +320,13 @@ final class HeyMacUITests: XCTestCase {
     func testMissingKey() {
         launch("missing")
         check("Listening...", panel: ["error"])
-        XCTAssertTrue(element("error").label.contains("Cloud replies need setup"))
+        XCTAssertTrue(element("error").label.contains("I need a Claude key"))
     }
 
     func testDeniedPermission() {
         launch("denied")
         check("Ready", panel: ["error"])
-        XCTAssertEqual(element("error").label, "Microphone permission denied")
+        XCTAssertEqual(element("error").label, "I can't hear you. Microphone access is off.")
     }
 
     func testLongAnswerScrollsWithLargeText() {

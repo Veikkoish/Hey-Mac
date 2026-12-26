@@ -41,17 +41,17 @@ final class ServiceFlowTests: XCTestCase {
     func testMockDeliveryClarifiesAndSuppressesDuplicates() {
         launch("delivery")
         expectValue("face", "Speaking...")
-        XCTAssertTrue(item("response").label.hasSuffix("Pushover accepted the request."))
+        XCTAssertTrue(item("response").label.hasSuffix("It's on its way to your phone."))
         app.buttons["advance"].tap()
         XCTAssertTrue(item("response").wait(for: \.label, toEqual: "Which option should I send?", timeout: 5))
         app.buttons["advance"].tap()
-        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "I already tried that recently. Check your phone.", timeout: 5))
+        XCTAssertTrue(item("response").wait(for: \.label, toEqual: "I already sent that. Check your phone.", timeout: 5))
     }
 
     func testBranchWithUnknownHoursAndMockDirections() {
         launch("places")
         expectValue("face", "Speaking...")
-        XCTAssertEqual(item("response").label, "Tool House, Testikatu 2, Helsinki. Opening hours unverified. Pushover accepted the request.")
+        XCTAssertEqual(item("response").label, "Tool House, Testikatu 2, Helsinki. Opening hours unverified. It's on its way to your phone.")
     }
 
     func testTimerWithoutCloudOrAlertPermission() {

@@ -85,6 +85,13 @@ nonisolated struct Comparison: Sendable, Encodable {
 
 nonisolated struct Conversation: Sendable {
     private var turns: [(question: String, reply: String)] = []
+    private let limits: (turns: Int, question: Int, reply: Int)
+
+    /// Defaults suit short spoken exchanges.
+    init(turns: Int = 4, questionLimit: Int = 600, replyLimit: Int = 1200) {
+        limits = (turns, questionLimit, replyLimit)
+    }
+
     private(set) var research: Research?
 
     // Retain evidence for model follow-ups while revoking implicit phone selection
@@ -95,7 +102,7 @@ nonisolated struct Conversation: Sendable {
     mutating func invalidateSelection() { selectable = false }
 
     mutating func record(_ question: String, reply: String, result: Research?) {
-        turns = Array(turns.suffix(3)) + [(String(question.prefix(600)), String(reply.prefix(1200)))]
+        turns = Array(turns.suffix(limits.turns - 1)) + [(String(question.prefix(limits.question)), String(reply.prefix(limits.reply)))]
         if let result {
             research = result
             selectable = true

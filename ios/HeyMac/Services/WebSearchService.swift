@@ -71,22 +71,7 @@ actor WebSearchService {
     }
 }
 
-enum WebSearchError: Error, LocalizedError {
-    case emptyQuery
-    case noAPIKey
-    case invalidResponse
+enum WebSearchError: Error {
+    case emptyQuery, noAPIKey, invalidResponse
     case httpError(Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .emptyQuery:
-            return "Empty search query"
-        case .noAPIKey:
-            return "Add TAVILY_API_KEY to ios/.env, then rebuild"
-        case .invalidResponse:
-            return "Invalid search response"
-        case .httpError(let code):
-            return "Search unavailable (HTTP \(code))"
-        }
-    }
 }
