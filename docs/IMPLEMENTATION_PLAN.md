@@ -14,6 +14,9 @@ least 18 points inside the estimated cutout on all sides. Preserve the existing
 face artwork, G4 background and minimal interface. Keep model names, microphone
 icons, wake prompts and debug labels off the normal screen.
 
+**Current work:** the [two-role app plan](PRODUCT_PLAN.md) from 24 December 2026.
+The roadmap below describes the single-purpose prototype it builds on.
+
 ## Feature roadmap · 17 December 2026
 
 **See phase reviews below. Verify Phase 1 speaker timing on the mounted Xs.**
