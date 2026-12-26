@@ -34,18 +34,20 @@ struct InboxView: View {
                     HStack {
                         Text(peer.name)
                         Spacer()
-                        Text(link.status == .unreachable ? "Can't reach the relay" : link.status == .connected ? (link.peerOnline ? "Connected" : "Desk is offline") : "Connecting…").foregroundStyle(Color.quiet)
+                        Text(link.label(.companion)).foregroundStyle(Color.quiet)
                     }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("desk-status")
-                    if link.status == .unreachable { Text("That's the server that connects your two iPhones. Trying again by itself, and new items arrive when it's back.").font(.subheadline).foregroundStyle(Color.quiet) }
-                    switch app.notifications {
+                    if let advice = link.advice(.companion) { Text(advice).font(.subheadline).foregroundStyle(Color.quiet) }
+                    if link.status == .blocked { LocalNetworkButton() }
+                    // Waking a closed app takes Apple's push service, and that takes a relay.
+                    if !link.isDirect { switch app.notifications {
                     case .denied:
                         HStack { Text("Notifications are off").foregroundStyle(Color.quiet); Spacer(); Button("Open Settings") { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) } }
                     case .notDetermined:
                         HStack { Text("Know when something arrives").foregroundStyle(Color.quiet); Spacer(); Button("Turn on") { Task { await app.askForNotifications() } } }
                     default:
                         if link.pushAvailable == false { Text("This relay can't notify you. Items appear when you open the app.").font(.subheadline).foregroundStyle(Color.quiet) }
-                    }
+                    } }
                 } else if let name = link.endedBy {
                     Text("\(name) ended the pairing").font(.headline)
                     Text("Everything it sent is still here.").foregroundStyle(Color.quiet)
@@ -115,13 +117,13 @@ struct CompanionSettings: View {
                 }
                 Section("Desk") {
                     if let peer = link.peer {
-                        NavigationLink { DeskPairPage() } label: { LabeledContent(peer.name, value: link.status == .unreachable ? "Relay not reachable" : "Paired") }
-                        Button {
+                        NavigationLink { DeskPairPage() } label: { LabeledContent(peer.name, value: link.advice(.companion) == nil ? "Paired" : link.label(.companion)) }
+                        if !link.isDirect { Button {
                             if app.notifications == .notDetermined { Task { await app.askForNotifications() } } else { openURL(URL(string: UIApplication.openNotificationSettingsURLString)!) }
                         } label: { LabeledContent("Notifications") {
                             HStack { Text(app.notifications == .authorized ? "On" : "Off"); Image(systemName: "arrow.up.right").font(.footnote) }
                         }
-                        .foregroundStyle(Color(.label)) }
+                        .foregroundStyle(Color(.label)) } }
                     } else { Button("Pair desk") { pairing = true } }
                 }
                 Section("This iPhone") {
@@ -149,9 +151,12 @@ private struct DeskPairPage: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Status", value: link.status == .unreachable ? "Relay not reachable" : link.peerOnline ? "Connected" : "Desk is offline")
-                LabeledContent("Relay", value: link.peer?.relay.hostLabel ?? "")
-            }
+                LabeledContent("Status", value: link.label(.companion))
+                LabeledContent("Connects by", value: link.peer?.relay?.hostLabel ?? "Wi-Fi")
+                if link.status == .blocked { LocalNetworkButton() }
+            } footer: { Group {
+                Text(link.advice(.companion) ?? (link.isDirect ? "Items arrive while \(Brand.name) is open here and both iPhones share a Wi-Fi. For notifications and use away from home, set up a relay on the desk." : ""))
+            }.foregroundStyle(Color.quiet) }
             Section {
                 Button("Share Claude key") { sharing = true }.disabled(!settings.services.contains(.claude))
                 if let shared { Text(shared).foregroundStyle(Color.quiet) }
@@ -162,7 +167,7 @@ private struct DeskPairPage: View {
         }
         .navigationTitle(link.peer?.name ?? "Desk").navigationBarTitleDisplayMode(.inline)
         .alert("Share your Claude key with \(link.peer?.name ?? "the desk")?", isPresented: $sharing) {
-            Button("Share key") { Task { shared = await app.shareKey() == .sent ? "Key sent." : "The key will be sent when the relay is reachable." } }
+            Button("Share key") { Task { shared = await app.shareKey() == .sent ? "Key sent." : "The key will be sent when the desk is reachable." } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("It travels encrypted. Both phones will use your account.") }
         .alert("Unpair this desk?", isPresented: $confirming) {

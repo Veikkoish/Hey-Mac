@@ -316,9 +316,9 @@ class AssistantViewModel: ObservableObject {
             watchTimers()
             return
         }
-        phone = PhoneDelivery(senders: [RelayPhone(link: link), PushoverPhone()])
+        phone = PhoneDelivery(senders: [PairedPhone(link: link), PushoverPhone()])
         #else
-        phone = PhoneDelivery(senders: [RelayPhone(link: link)])
+        phone = PhoneDelivery(senders: [PairedPhone(link: link)])
         #endif
         timers = NamedTimers(defaults: settings.defaults, alerts: TimerNotifications())
         watchTimers()

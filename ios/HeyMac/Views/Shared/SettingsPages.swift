@@ -106,19 +106,18 @@ struct RelayPage: View {
     var body: some View {
         Form {
             Section {
-                RelayField { address in
-                    if link.isPaired && address != link.peer?.relay { pending = address; confirming = true } else { settings.relay = address; dismiss() }
-                }
+                RelayField { change($0) }
                 .padding(.vertical, 6)
-                if let standard = Brand.relay, settings.relay != standard {
-                    Button("Use default") { settings.relay = standard }
+                if settings.relay != nil {
+                    Button("Use the same Wi-Fi instead") { change(nil) }.accessibilityIdentifier("no-relay")
                 }
+                Link("How to run a relay", destination: Brand.relayGuide)
             } footer: { Group {
-                Text("The relay passes encrypted messages between your two iPhones. You can run your own. Changing it ends the current pairing.")
+                Text("Your iPhones talk directly while they share a Wi-Fi. To also reach the desk from elsewhere and get notifications, use a relay, a small server that passes on encrypted messages it can't read. Changing this ends the current pairing.")
             }.foregroundStyle(Color.quiet) }
         }
-        .navigationTitle("Relay server").navigationBarTitleDisplayMode(.inline)
-        .alert("Change relay and unpair?", isPresented: $confirming) {
+        .navigationTitle("Away from home").navigationBarTitleDisplayMode(.inline)
+        .alert("Change this and unpair?", isPresented: $confirming) {
             Button("Change", role: .destructive) {
                 Task { await link.unpair(); settings.relay = pending; dismiss() }
             }
@@ -127,6 +126,10 @@ struct RelayPage: View {
     }
 
     @State private var pending: URL?
+
+    private func change(_ address: URL?) {
+        if let peer = link.peer, address != peer.relay { pending = address; confirming = true } else { settings.relay = address; dismiss() }
+    }
 }
 
 struct RelayField: View {
@@ -225,7 +228,7 @@ struct DeletePage: View {
                 if settings.role == .companion {
                     Text("\(app.chats.items.count) chats, \(app.inbox.items.count) items from your desk")
                 } else { Text("Timers and the saved area") }
-                if link.isPaired { Text("The pairing, and anything waiting on the relay") }
+                if link.isPaired { Text(link.isDirect ? "The pairing, and anything not delivered yet" : "The pairing, and anything waiting on the relay") }
                 Text("Settings and your permission to use Claude")
             }
             Section {
@@ -242,11 +245,12 @@ struct DeletePage: View {
             Button("Delete", role: .destructive) { erase(false) }
             Button("Cancel", role: .cancel) {}
         } message: { Text("This can't be undone. The app starts over.") }
-        .alert("Couldn't reach the relay", isPresented: $unreachable) {
+        .alert(link.isDirect ? "Couldn't reach your other iPhone" : "Couldn't reach the relay", isPresented: $unreachable) {
             Button("Try again") { erase(false) }
             Button("Delete anyway", role: .destructive) { erase(true) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Encrypted messages waiting there expire within 7 days. You can try again, or finish deleting from this iPhone.") }
+        } message: { Text(link.isDirect ? "Open \(Brand.name) on both, on the same Wi-Fi, and try again. If you delete anyway, the other iPhone is told the next time both are open."
+            : "Encrypted messages waiting there expire within 7 days. You can try again, or finish deleting from this iPhone.") }
     }
 
     private func erase(_ evenOffline: Bool) {

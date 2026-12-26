@@ -75,7 +75,7 @@ final class AppSettings: ObservableObject {
     func erase() {
         for service in Service.allCases { setKey(service, nil) }
         allowsClaude = false
-        defaults.removeObject(forKey: "conversations")
+        for name in ["conversations", "knowsLocalNetwork"] { defaults.removeObject(forKey: name) }
         deskArea = nil
         deskName = "Desk"
         relay = Brand.relay

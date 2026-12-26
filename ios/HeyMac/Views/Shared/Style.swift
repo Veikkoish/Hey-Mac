@@ -142,8 +142,35 @@ extension RelayError {
         case .usedCode: "Another iPhone already used that code. Make a new one on the desk."
         case .wrongCode: "That code isn't valid. Make a new one on the desk."
         case .ended: "That code is no longer valid. Make a new one on the desk."
+        case .noDesk: "Can't find your desk. Keep its code on screen and check that both iPhones are on the same Wi-Fi. Guest networks often keep devices apart."
+        case .localNetworkOff: "iOS keeps \(Brand.name) off your local network, so it can't find the desk. Turn on Local Network for it in iPhone Settings."
         case .busy: "The relay is busy. Try again in a minute."
         case .notPaired, .unreachable: "Can't reach the relay, the server that connects your two iPhones. Check this iPhone's internet, that the server is running, and its address on the desk."
+        }
+    }
+}
+
+/// One wording for the state of the pairing, wherever it is shown.
+extension PeerLink {
+    var isDirect: Bool { peer != nil && peer?.relay == nil }
+
+    func label(_ role: PeerRole) -> String {
+        switch status {
+        case .blocked: "Local network is off"
+        case .unreachable: isDirect ? "Not nearby" : "Relay not reachable"
+        case .idle, .connecting: "Connecting…"
+        case .connected: peerOnline ? "Connected" : role == .companion ? "Desk is offline" : "Paired. Delivers when it's open"
+        }
+    }
+
+    /// What to do about it, or nil when nothing is wrong.
+    func advice(_ role: PeerRole) -> String? {
+        switch status {
+        case .blocked: "Turn on Local Network for \(Brand.name) in iPhone Settings, so your iPhones can find each other."
+        case .unreachable where isDirect: "Your desk answers on the same Wi-Fi, while \(Brand.name) is open there. It keeps looking, and new items arrive when it's found."
+        case .unreachable: role == .companion ? "The relay is the server that connects your two iPhones. Trying again by itself, and new items arrive when it's back."
+            : "Trying again by itself. New items wait here and go out when the relay is back."
+        default: nil
         }
     }
 }

@@ -47,7 +47,8 @@ nonisolated enum PeerError: Error, Equatable {
 /// What the desk shows as a QR code or shares as a link.
 nonisolated struct PairingOffer: Equatable, Sendable, Identifiable {
     var id: String { mailbox }
-    let relay: URL
+    /// Nil means the phones talk directly over the same Wi-Fi.
+    let relay: URL?
     let mailbox: String
     let deskKey: Data
     let secret: Data
@@ -57,14 +58,14 @@ nonisolated struct PairingOffer: Equatable, Sendable, Identifiable {
         var parts = URLComponents()
         parts.scheme = Brand.scheme
         parts.host = "pair"
-        parts.queryItems = [
-            .init(name: "v", value: "1"), .init(name: "r", value: relay.absoluteString), .init(name: "m", value: mailbox),
-            .init(name: "k", value: deskKey.base64URL), .init(name: "s", value: secret.base64URL), .init(name: "n", value: name)
+        parts.queryItems = (relay.map { [.init(name: "v", value: "1"), .init(name: "r", value: $0.absoluteString)] } ?? [.init(name: "v", value: "2")]) + [
+            .init(name: "m", value: mailbox), .init(name: "k", value: deskKey.base64URL),
+            .init(name: "s", value: secret.base64URL), .init(name: "n", value: name)
         ]
         return parts.url!
     }
 
-    init(relay: URL, mailbox: String, deskKey: Data, secret: Data, name: String) {
+    init(relay: URL?, mailbox: String, deskKey: Data, secret: Data, name: String) {
         (self.relay, self.mailbox, self.deskKey, self.secret, self.name) = (relay, mailbox, deskKey, secret, name)
     }
 
@@ -72,7 +73,9 @@ nonisolated struct PairingOffer: Equatable, Sendable, Identifiable {
         guard url.scheme?.lowercased() == Brand.scheme, url.host == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
-        guard value("v") == "1", let relay = value("r").flatMap(RelayAddress.parse),
+        let relay = value("r").flatMap(RelayAddress.parse)
+        // Version 1 names a relay, version 2 has none.
+        guard value("v") == (value("r") == nil ? "2" : "1"), (relay == nil) == (value("r") == nil),
               let mailbox = value("m"), mailbox.range(of: "^[A-Za-z0-9_-]{22}$", options: .regularExpression) != nil,
               let key = value("k").flatMap(Data.init(base64URL:)), key.count == 32,
               let secret = value("s").flatMap(Data.init(base64URL:)), secret.count == 32 else { return nil }
@@ -147,6 +150,9 @@ nonisolated struct PeerChannel: Codable, Sendable, Equatable {
         (self.role, self.mailbox) = (role, mailbox)
         (sendKey, receiveKey) = (derive(role), derive(role.other))
     }
+
+    /// The same on both phones, for deriving more keys.
+    var shared: Data { role == .desk ? sendKey + receiveKey : receiveKey + sendKey }
 
     private static func context(_ mailbox: String, _ sender: PeerRole, _ number: Data) -> Data {
         Data("heymac1|\(mailbox)|\(sender.rawValue)|".utf8) + number

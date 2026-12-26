@@ -185,6 +185,13 @@ final class CompanionTests: AppFlow {
         shot("Pairing relay not reachable")
         tap("Cancel")
         see(text("Nothing paired yet"))
+        openLink(URL(string: url.absoluteString.replacingOccurrences(of: "v=1&r=http://localhost:9", with: "v=2"))!)
+        see(text("Keep both iPhones on the same Wi-Fi"))
+        shot("Pairing link, same Wi-Fi")
+        tap(item("confirm-pair"))
+        see(text("Can't find your desk"), 30)
+        shot("Pairing desk not found")
+        tap("Cancel")
         // The same link while the app isn't running.
         app.terminate()
         openLink(url)

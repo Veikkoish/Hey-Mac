@@ -56,12 +56,9 @@ struct CompanionSetup: View {
     private var secondPage: some View {
         PhonePage(title: "Do you have a second iPhone for your desk?") {
             Text("An older iPhone can become a talking face that sends links and timers here. Install \(Brand.name) on it too.").foregroundStyle(Color.quiet)
-            if Brand.relay == nil {
-                Card {
-                    Text("Pairing needs a relay").font(.headline)
-                    Text("That is a small server that passes encrypted messages between your iPhones. For now you run your own.").foregroundStyle(Color.quiet)
-                    Link("How to set one up", destination: Brand.relayGuide).frame(minHeight: 44)
-                }
+            Card {
+                Label("Same Wi-Fi, no server", systemImage: "wifi").font(.headline)
+                Text("The two iPhones talk to each other directly. What they send is encrypted.").foregroundStyle(Color.quiet)
             }
         } actions: {
             Button("Yes, pair it") { path.append(.pair) }.buttonStyle(MainButton())
@@ -83,12 +80,13 @@ struct PairingFlow: View {
 
     private enum Step { case scan, share, notifications }
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var link: PeerLink
     @State private var step = Step.scan
 
     var body: some View {
         switch step {
         case .scan: ConnectPage(link: offer, skipTitle: skipTitle, skip: skip) { step = .share }
-        case .share: ShareKeyPage { if app.notifications == .authorized { done() } else { step = .notifications } }
+        case .share: ShareKeyPage { if app.notifications == .authorized || link.isDirect { done() } else { step = .notifications } }
         case .notifications: NotificationsPage(done: done)
         }
     }
@@ -128,7 +126,7 @@ private struct ConnectPage: View {
             if let old = peer.peer {
                 Card { Text("This replaces \(old.name)").font(.headline); Text("Items it sent stay here.").foregroundStyle(Color.quiet) }
             }
-            LabeledContent("Relay server", value: offer.relay.hostLabel).foregroundStyle(Color.quiet)
+            if let relay = offer.relay { LabeledContent("Relay server", value: relay.hostLabel).foregroundStyle(Color.quiet) } else { sameWiFi }
             status
         } actions: {
             Button { connect(offer) } label: { if connecting { ProgressView().tint(.white) } else { Text(problem == nil ? "Pair" : "Try again") } }
@@ -140,6 +138,7 @@ private struct ConnectPage: View {
     private var scan: some View {
         PhonePage(title: connecting ? "Pairing…" : "Scan the desk's code") {
             Text("On the desk iPhone, choose to use the key from your iPhone during setup, or open Settings → Pair iPhone.").foregroundStyle(Color.quiet)
+            if problem == nil && !connecting { sameWiFi }
             if problem != nil || connecting { status } else {
                 switch camera {
                 case .ready: Scanner(found: scanned).frame(height: 300).clipShape(.rect(cornerRadius: 20)).accessibilityLabel("Camera, point it at the code")
@@ -176,12 +175,17 @@ private struct ConnectPage: View {
         }
     }
 
+    private var sameWiFi: some View {
+        Text("Keep both iPhones on the same Wi-Fi. iOS will ask about your local network. Choose Allow, or this iPhone can't find the desk.").foregroundStyle(Color.quiet)
+    }
+
     @ViewBuilder private var status: some View {
         if connecting {
             HStack(spacing: 12) { ProgressView(); Text("Connecting to your desk…") }
         } else if let problem {
             Card(tint: Color.red.opacity(0.12)) {
                 Text(problem).accessibilityIdentifier("pair-problem")
+                if problem == RelayError.localNetworkOff.message { LocalNetworkButton() }
                 if let attempted, confirming == nil { Button("Try again") { connect(attempted) }.frame(minHeight: 44) }
             }
         }

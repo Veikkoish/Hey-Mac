@@ -5,6 +5,8 @@ nonisolated enum RelayError: Error, Equatable {
     case ended
     case expiredCode, usedCode, wrongCode
     case notPaired, busy, unreachable
+    /// Direct pairing: no desk answered on this Wi-Fi, or iOS blocks the local network.
+    case noDesk, localNetworkOff
 }
 
 /// The relay's small HTTP interface. Everything it carries is already sealed.

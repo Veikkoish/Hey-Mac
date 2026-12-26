@@ -1,10 +1,12 @@
 import XCTest
 
-/// Two phones and a real relay. Started by test-pair.sh, which runs each test on
+/// Two phones, directly or through a real relay. Started by test-pair.sh, which runs each test on
 /// its own simulator. They take turns through files in a shared folder.
 final class PairingTests: AppFlow {
     private var folder: URL!
     private let environment = ProcessInfo.processInfo.environment
+    /// Empty when the phones talk directly.
+    private var relay: String { environment["PAIR_RELAY"] ?? "" }
 
     override func setUp() async throws {
         guard let path = environment["PAIR_DIR"] else { throw XCTSkip("Run ./test-pair.sh") }
@@ -27,19 +29,20 @@ final class PairingTests: AppFlow {
     }
 
     func testDesk() {
-        launch("fresh,desk,expired", ["HEYMAC_RELAY": environment["PAIR_RELAY"]!, "HEYMAC_SAY": "Hey Mac, pair my iPhone"])
+        launch("fresh,desk,expired,explained", ["HEYMAC_RELAY": relay, "HEYMAC_SAY": "Hey Mac, pair my iPhone"])
         tap(item("advance"))
         see(button("New code"), 15)
         shot("Desk code expired")
         app.terminate()
         let timer = "Hey Mac, set a %@ timer for three seconds"
-        launch("fresh", ["HEYMAC_RELAY": environment["PAIR_RELAY"]!,
+        launch("fresh", ["HEYMAC_RELAY": relay,
                          "HEYMAC_SAY": ["Hey Mac, compare two keyboards and send me both", String(format: timer, "tea"),
                                         String(format: timer, "pasta"), String(format: timer, "rice")].joined(separator: "|")])
         tap(item("choose-desk"))
         tap("Continue")
         tap(item("allow"))
         tap("Use the key from my iPhone")
+        if relay.isEmpty { shot("Desk pairing explained"); tap(item("show-code")) }
         let code = item("pairing-code")
         see(code, 15)
         shot("Desk pairing code")
@@ -57,7 +60,8 @@ final class PairingTests: AppFlow {
         ring()
         wait("background")
         ring()
-        wait("relay-down")
+        signal("rang")
+        wait(relay.isEmpty ? "back" : "relay-down")
         ring()
         signal("queued")
         wait("unpaired")
@@ -100,16 +104,46 @@ final class PairingTests: AppFlow {
         // Give the desk time to show that it waits for this answer.
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         item("share-key").tap()
-        see(button("Turn on notifications"))
-        shot("Companion setup 6 notifications")
-        tap("Turn on notifications")
-        tap(springboard.buttons["Allow"])
+        // Only a relay can wake a closed app, so only then is it worth asking.
+        if !relay.isEmpty {
+            see(button("Turn on notifications"))
+            shot("Companion setup 6 notifications")
+            tap("Turn on notifications")
+            tap(springboard.buttons["Allow"])
+        }
         tap(app.tabBars.buttons["From desk"])
         see(text("shop.example"), 40)
         see(text("Tea timer finished"), 40)
         see(text("Connected"))
         shot("From desk")
 
+        if relay.isEmpty {
+            XCTAssertFalse(text("Know when something arrives").exists)
+            // Away for a while. The desk keeps what it couldn't deliver.
+            XCUIDevice.shared.press(.home)
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            signal("background")
+            wait("rang")
+            app.activate()
+            see(text("Pasta timer finished"), 30)
+            signal("back")
+            see(text("Rice timer finished"), 60)
+        } else { pushAndOutage(springboard) }
+
+        tap(app.tabBars.buttons["Settings"])
+        shot("Settings paired")
+        tap(text("Paired"))
+        see(button("Unpair"))
+        shot("Paired desk")
+        tap("Unpair")
+        app.alerts.buttons["Unpair"].tap()
+        see(button("Pair desk"), 15)
+        signal("unpaired")
+        tap(app.tabBars.buttons["From desk"])
+        see(text("Rice timer finished"))
+    }
+
+    private func pushAndOutage(_ springboard: XCUIApplication) {
         // Closed app: the relay asks for a push, the script hands the mock to the simulator.
         XCUIDevice.shared.press(.home)
         RunLoop.current.run(until: Date().addingTimeInterval(2))
@@ -130,17 +164,5 @@ final class PairingTests: AppFlow {
         wait("queued")
         signal("start-relay")
         see(text("Rice timer finished"), 60)
-
-        tap(app.tabBars.buttons["Settings"])
-        shot("Settings paired")
-        tap(text("Paired"))
-        see(button("Unpair"))
-        shot("Paired desk")
-        tap("Unpair")
-        app.alerts.buttons["Unpair"].tap()
-        see(button("Pair desk"), 15)
-        signal("unpaired")
-        tap(app.tabBars.buttons["From desk"])
-        see(text("Rice timer finished"))
     }
 }

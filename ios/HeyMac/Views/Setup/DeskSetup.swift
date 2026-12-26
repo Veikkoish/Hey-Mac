@@ -93,19 +93,10 @@ struct DeskSetup: View {
     private var key: some View {
         DeskPage(title: "Connect Claude", back: back) {
             Text("Answers need an API key, a password for your own Anthropic account. You pay Anthropic for what you use. Timers and places work without one.").font(.body)
-            // Pairing comes first only when there is a relay to pair through.
-            if settings.relay != nil {
-                Button("Use the key from my iPhone") { go(.pair) }.buttonStyle(DeskButton(main: true))
-                HStack(spacing: 12) {
-                    Button("Enter a key here") { go(.enterKey) }.buttonStyle(DeskButton())
-                    Button("Later") { go(.microphone) }.buttonStyle(DeskButton())
-                }
-            } else {
-                HStack(spacing: 12) {
-                    Button("Enter a key here") { go(.enterKey) }.buttonStyle(DeskButton(main: true))
-                    Button("Later") { go(.microphone) }.buttonStyle(DeskButton())
-                }
-                Button("Use the key from my iPhone (needs a relay server)") { go(.pair) }.buttonStyle(DeskButton())
+            Button("Use the key from my iPhone") { go(.pair) }.buttonStyle(DeskButton(main: true))
+            HStack(spacing: 12) {
+                Button("Enter a key here") { go(.enterKey) }.buttonStyle(DeskButton())
+                Button("Later") { go(.microphone) }.buttonStyle(DeskButton())
             }
         }
     }
@@ -145,6 +136,14 @@ struct DeskSetup: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in access = .current }
+    }
+}
+
+/// iOS lists Local Network under the app's own settings.
+struct LocalNetworkButton: View {
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        Button("Open iPhone Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }.frame(minHeight: 44)
     }
 }
 
@@ -202,32 +201,62 @@ struct DeskPairing: View {
     @State private var changingRelay = false
     @State private var enteringKey = false
     @State private var attempt = 0
+    @AppStorage("knowsLocalNetwork") private var knowsWhy = false
 
     var body: some View {
         Group {
-            if link.isPaired { paired } else if changingRelay || settings.relay == nil { relay } else if unreachable { problem } else { code }
+            if link.isPaired { paired } else if changingRelay { relay } else if !explained && settings.relay == nil { explanation }
+            else if unreachable { problem } else if link.status == .blocked { blocked } else { code }
         }
         .task(id: attempt) { await makeCode() }
         .onDisappear { if !link.isPaired { link.cancelCode() } }
     }
 
     private func makeCode() async {
-        guard !link.isPaired, let relay = settings.relay else { return }
+        guard !link.isPaired, explained || settings.relay != nil else { return }
         app.keyAnswer = .waiting
         unreachable = false
-        do { try await link.makeCode(relay: relay) } catch { if !Task.isCancelled { unreachable = true } }
+        do { try await link.makeCode(relay: settings.relay) } catch { if !Task.isCancelled { unreachable = true } }
+    }
+
+    /// iOS asks about the local network as soon as a code is made, so say why first.
+    private var explained: Bool {
+        #if DEBUG
+        if Launch.has("explained") { return true }
+        #endif
+        return knowsWhy
+    }
+
+    private var explanation: some View {
+        DeskPage(title: "Pair over your Wi-Fi", back: cancel) {
+            Text("Your two iPhones talk directly, with no server in between. Both need the same Wi-Fi.").font(.title3)
+            Text("iOS will ask to find devices on your local network. Choose Allow, or they can't find each other.").font(.body)
+            Button("Show the code") { knowsWhy = true; attempt += 1 }.buttonStyle(DeskButton(main: true)).accessibilityIdentifier("show-code")
+        }
+    }
+
+    private var blocked: some View {
+        DeskPage(title: "Local network is off") {
+            Text("Turn on Local Network for \(Brand.name) in iPhone Settings, so your iPhones can find each other.").font(.title3)
+            HStack(spacing: 12) {
+                Button("Cancel", action: cancel).buttonStyle(DeskButton())
+                SystemSettingsButton()
+            }
+        }
     }
 
     private var relay: some View {
-        DeskPage(title: "Relay server", back: { if changingRelay { changingRelay = false } else { cancel() } }) {
+        DeskPage(title: "Relay server", back: { changingRelay = false; attempt += 1 }) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 10) {
                     RelayField { settings.relay = $0; changingRelay = false; attempt += 1 }.deskCard()
-                    Text("Your two iPhones reach each other through a relay, a small server you or a friend runs. It can't read the messages.").font(.callout)
+                    Text("Your two iPhones reach each other through a relay, a small server you or a friend runs. It works away from home too, and can't read the messages.").font(.callout)
                 }
                 GuideCode(url: Brand.relayGuide, text: "How to set one up")
             }
-            if !changingRelay { Button("Continue without pairing", action: cancel).buttonStyle(DeskButton()) }
+            if settings.relay != nil {
+                Button("Use the same Wi-Fi instead") { settings.relay = nil; changingRelay = false; attempt += 1 }.buttonStyle(DeskButton())
+            }
         }
     }
 
@@ -269,8 +298,8 @@ struct DeskPairing: View {
                         Text("Open \(Brand.name) there and pair your desk." + (left > 0 ? " Works for \(left / 60):\(String(format: "%02d", left % 60))." : ""))
                             .font(.callout.monospacedDigit())
                         HStack(spacing: 4) {
-                            Text("Relay: \(settings.relay?.hostLabel ?? "")").font(.callout).lineLimit(1).truncationMode(.middle)
-                            Button("Change") { link.cancelCode(); changingRelay = true }.font(.callout.bold()).underline()
+                            Text(settings.relay.map { "Relay: \($0.hostLabel)" } ?? "Same Wi-Fi on both").font(.callout).lineLimit(1).truncationMode(.middle)
+                            Button(settings.relay == nil ? "Use a relay" : "Change") { link.cancelCode(); changingRelay = true }.font(.callout.bold()).underline()
                                 .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                         }
                         if let code = link.code {

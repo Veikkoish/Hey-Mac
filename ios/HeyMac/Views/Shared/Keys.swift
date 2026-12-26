@@ -117,7 +117,7 @@ struct DeskRecipients: View {
             cell("Tavily search, optional", "Search terms, once you add a key")
             cell("OpenAI voice, optional", "Spoken replies, once you add a key")
             cell("Apple Maps", "The place and area you search for")
-            cell("Relay server, when paired", "Encrypted messages it can't read")
+            cell("Your other iPhone", "Directly over Wi-Fi, or by a relay you set")
         }
     }
 
@@ -147,7 +147,7 @@ struct Recipients: View {
             Divider()
             row("Apple Maps", "", "The place and area you search for.")
             Divider()
-            row("Relay server", "When paired", "Carries messages between your two iPhones. They are encrypted, so it can't read them.")
+            row("Your other iPhone", "When paired", "What one sends the other goes directly over your Wi-Fi, encrypted. If you set up a relay server, it passes the messages on and can't read them.")
         }
     }
 

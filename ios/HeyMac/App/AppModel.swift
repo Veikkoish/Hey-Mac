@@ -40,9 +40,13 @@ final class AppModel: ObservableObject {
         settings = AppSettings(vault: KeychainVault(), defaults: .standard)
         // The Keychain outlives a deleted app. Don't bring old keys back unasked.
         if !settings.defaults.bool(forKey: "installed") {
-            for name in AppSettings.Service.allCases.map(\.rawValue) + ["peer"] { settings.setSecretGone(name) }
+            for name in AppSettings.Service.allCases.map(\.rawValue) + ["peer", "farewells"] { settings.setSecretGone(name) }
             settings.defaults.set(true, forKey: "installed")
         }
+        #if DEBUG
+        // Before the link loads them.
+        if Launch.has("fresh") { for name in ["peer", "farewells"] { settings.vault.write(name, nil) } }
+        #endif
         let folder = URL.applicationSupportDirectory
         chats = Saved("chats", folder: folder)
         inbox = Saved("inbox", folder: folder)
@@ -167,7 +171,6 @@ final class AppModel: ObservableObject {
         if Launch.has("fresh") {
             NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
             settings.erase()
-            settings.vault.write("peer", nil)
             chats.items = []
             inbox.items = []
         }

@@ -1,14 +1,14 @@
 import Foundation
 
-/// The paired companion, through the relay.
-struct RelayPhone: PhoneSender {
+/// The paired companion.
+struct PairedPhone: PhoneSender {
     let link: PeerLink
     var isReady: Bool { link.isPaired }
 
     func send(_ note: PhoneNote) async -> PhoneOutcome {
         switch await link.send(.item(note.item)) {
         case .sent: .sent
-        case .queued: .queued
+        case .queued: link.isDirect ? .waiting : .queued
         case .notPaired: .failed
         }
     }
@@ -21,7 +21,7 @@ struct MockPhone: PhoneSender {
     func send(_ note: PhoneNote) async -> PhoneOutcome { .sent }
 }
 
-/// Personal setup from before the relay. Debug builds on a real iPhone only.
+/// Personal setup from before pairing. Debug builds on a real iPhone only.
 struct PushoverPhone: PhoneSender {
     private let vault = KeychainVault(service: "Veikko.HeyMac.pushover")
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Pair a desk and a companion on two simulators through a relay on this Mac:
-# pairing, key sharing, messages, a push from the mock sender, a relay outage and unpairing.
+# Pair a desk and a companion on two simulators: pairing, key sharing, messages,
+# a phone that is away for a while, and unpairing. Directly over Bonjour by default.
+# MODE=relay goes through a relay on this Mac, with a mock push and an outage.
 # ADDRESS=<this Mac's Wi-Fi address> uses that instead of localhost, as real phones do.
 # Needs Node 22. DESK and PHONE pick simulators by UDID or name. No keys or live services.
 set -euo pipefail
@@ -17,6 +18,7 @@ print(found[0]["udid"] if found else "")' "$1"
 }
 desk=$(find_device "${DESK:-iPhone Xs}") phone=$(find_device "${PHONE:-iPhone 17}")
 [[ -n $desk && -n $phone ]] || { echo "Needs an iPhone Xs and an iPhone 17 simulator, or DESK and PHONE." >&2; exit 1; }
+mode="${MODE:-direct}"
 port="${PORT:-8797}" address="${ADDRESS:-localhost}"
 [[ $address == localhost ]] && host=127.0.0.1 || host=0.0.0.0
 work=$(mktemp -d)
@@ -30,18 +32,18 @@ start_relay() {
     for _ in {1..50}; do curl -fs "http://127.0.0.1:$port/healthz" > /dev/null && return; sleep 0.2; done
     echo "The relay didn't start:" >&2; cat "$work/relay.log" >&2; exit 1
 }
-stop_relay() { kill "$relay" 2>/dev/null || true; wait "$relay" 2>/dev/null || true; }
+stop_relay() { [[ -n $relay ]] || return 0; kill "$relay" 2>/dev/null || true; wait "$relay" 2>/dev/null || true; }
 trap 'stop_relay; kill $(jobs -p) 2>/dev/null || true' EXIT
 
-mkdir "$work/turns"
-start_relay
+mkdir "$work/turns" "$work/relay"
+[[ $mode == direct ]] || start_relay
 xcrun simctl boot "$desk" 2>/dev/null || true
 xcrun simctl boot "$phone" 2>/dev/null || true
 # Notification permission can only be asked for once per install.
 xcrun simctl uninstall "$phone" Veikko.HeyMac 2>/dev/null || true
 xcodebuild build-for-testing -project HeyMac.xcodeproj -scheme HeyMac -destination "id=$desk" -derivedDataPath "$derived" -quiet
 
-export TEST_RUNNER_PAIR_DIR="$work/turns" TEST_RUNNER_PAIR_RELAY="http://$address:$port"
+export TEST_RUNNER_PAIR_DIR="$work/turns" TEST_RUNNER_PAIR_RELAY="$([[ $mode == direct ]] || echo "http://$address:$port")"
 run() {
     rm -rf "$results/$3.xcresult"
     xcodebuild test-without-building -project HeyMac.xcodeproj -scheme HeyMac -destination "id=$1" -derivedDataPath "$derived" \
@@ -67,7 +69,7 @@ wait $a || status=1
 wait $b || status=1
 grep -hE "error:|Test Case.*(passed|failed)" "$work"/pair-*.log || true
 # Nothing on the relay's disk or in its log may be readable or left over.
-if grep -rqiE "keyboard|alpha|pasta|test-key" "$work/relay" "$work/relay.log"; then echo "The relay stored readable content" >&2; status=1; fi
-[[ -n $pushed ]] || { echo "No push was sent" >&2; status=1; }
+if grep -rsqiE "keyboard|alpha|pasta|test-key" "$work/relay" "$work/relay.log"; then echo "The relay stored readable content" >&2; status=1; fi
+[[ $mode == direct || -n $pushed ]] || { echo "No push was sent" >&2; status=1; }
 [[ $status == 0 ]] && echo "Two phones passed" || echo "Failed. Logs: $work" >&2
 exit $status

@@ -96,7 +96,7 @@ struct PhoneNote {
     }
 }
 
-enum PhoneOutcome { case sent, queued, failed }
+enum PhoneOutcome { case sent, queued, waiting, failed }
 
 /// One way to reach the user's everyday phone.
 protocol PhoneSender {
@@ -125,6 +125,7 @@ final class PhoneDelivery {
         switch await sender.send(note) {
         case .sent: return "It's on its way to your phone."
         case .queued: return "I can't reach your phone right now. I'll send it as soon as I can."
+        case .waiting: return "It's waiting for you. Open \(Brand.name) on your phone to get it."
         case .failed: return "I couldn't confirm that it arrived. Check your phone before retrying."
         }
     }

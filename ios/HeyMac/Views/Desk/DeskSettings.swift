@@ -24,8 +24,8 @@ struct DeskSettings: View {
                     row("Voice", settings.services.contains(.openai) ? "OpenAI" : "On this iPhone", .voice)
                 }
                 Section("Everyday iPhone") {
-                    if let peer = link.peer { row(peer.name, link.status == .unreachable ? "Relay not reachable" : "Paired", .phone) } else { row("Pair iPhone", "", .pairing) }
-                    row("Relay server", settings.relay?.hostLabel ?? "Not set", .relay)
+                    if let peer = link.peer { row(peer.name, link.advice(.desk) == nil ? "Paired" : link.label(.desk), .phone) } else { row("Pair iPhone", "", .pairing) }
+                    row("Away from home", settings.relay?.hostLabel ?? "Off", .relay)
                 }
                 Section("This desk") {
                     row("Layout", settings.layout == .shell ? "Printed iMac" : "Stand", .layout)
@@ -121,10 +121,11 @@ private struct PhonePairPage: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Status", value: link.status == .unreachable ? "Relay not reachable" : link.peerOnline ? "Connected" : "Paired. Delivers when it's open")
-                LabeledContent("Relay", value: link.peer?.relay.hostLabel ?? "")
+                LabeledContent("Status", value: link.label(.desk))
+                LabeledContent("Connects by", value: link.peer?.relay?.hostLabel ?? "Wi-Fi")
+                if link.status == .blocked { LocalNetworkButton() }
             } footer: { Group {
-                Text(link.status == .unreachable ? "Trying again by itself. New items wait here and go out when the relay is back." : "Say “Send me that” after a search to send links there.")
+                Text(link.advice(.desk) ?? "Say “Send me that” after a search to send links there.")
             }.foregroundStyle(Color.quiet) }
             Section { Button("Unpair", role: .destructive) { confirming = true } }
         }

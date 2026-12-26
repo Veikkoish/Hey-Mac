@@ -64,6 +64,10 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing code on your desk iPhone. No pictures are taken or kept.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Reach a relay server on your own network, if you use one.</string>
+	<string>Find and talk to your other iPhone on the same Wi-Fi, without a server in between.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_heymac._tcp</string>
+	</array>
 </dict>
 </plist>

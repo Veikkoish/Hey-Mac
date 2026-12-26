@@ -3,6 +3,10 @@ import Foundation
 
 // Runs the app's pairing code against a real relay process. See check-peer.sh.
 setvbuf(stdout, nil, _IONBF, 0)
+if CommandLine.arguments[1] == "direct" {
+    try await checkDirect()
+    exit(0)
+}
 let relay = URL(string: CommandLine.arguments[1])!
 let pid = Int32(CommandLine.arguments[2])!
 
@@ -61,6 +65,7 @@ precondition(early == .notPaired)
 try await desk.makeCode(relay: relay)
 let offer = PairingOffer(desk.code!.offer.url)!
 precondition(offer.name == "Kitchen desk" && offer.secret == desk.code!.offer.secret)
+// Version 2 is for codes without a relay.
 precondition(PairingOffer(URL(string: offer.url.absoluteString.replacingOccurrences(of: "v=1", with: "v=2"))!) == nil)
 await fails(.wrongCode) {
     try await phone.accept(PairingOffer(relay: relay, mailbox: offer.mailbox, deskKey: offer.deskKey, secret: Data(repeating: 1, count: 32), name: "x"))
