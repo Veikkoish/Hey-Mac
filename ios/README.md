@@ -12,6 +12,7 @@ iPhone only, iOS 18.6 or later.
 HeyMac/
   App/         Entry point, shared state, notifications, orientation
   Brain/       The boundary to whatever does the thinking
+  Abilities/   Weather, calendar, reminders, lists, memory, Shortcuts
   Peer/        Pairing, encryption and the relay connection
   Config/      Name and links (Brand), settings, Keychain
   Models/      Chats, timers, search results, commands
@@ -25,36 +26,17 @@ from `AppSettings.makeBrain()`. It gets text, history and a style, and streams
 status, text, links, approval requests and a final reply. No view changes.
 `ScriptedBrain` is a small example that uses all of them.
 
-Animation assets are not stored here. `../animations/assets/videos/` and
-`../animations/assets/animations_manifest.json` are pulled into the app bundle as folder
-references, so regenerating them is picked up automatically on the next build.
-
-## Features
-
-- **Expression States**: Neutral, Smiley, Questioning
-- **Smooth Transitions**: Morphing animations between expressions
-- **Idle Loops**: Seamless looping animations for each state
-- **State Machine**: Queue-based transition management
-- **30fps Playback**: Smooth H.265 video playback
+Abilities work the same for every brain and for plain commands without one. Add a
+new one to `catalog` and `perform` in `Abilities.swift`, and its sentences to
+`AbilityCommand`. Anything that changes or sends goes through `approve`.
 
 ## Setup
 
-### 1. Regenerate animations (optional)
+### 1. Open in Xcode
 
-```bash
-cd ../animations
-./.venv/bin/python generate_all_assets.py
-```
+Open `HeyMac.xcodeproj`. Nothing else to configure.
 
-See the root `README.md` for creating the venv. Output goes to `../animations/assets/` and is
-bundled on the next build.
-
-### 2. Open in Xcode
-
-Open `HeyMac.xcodeproj`. Nothing else to configure — sources are a synchronized folder group and
-the animation assets are already wired into Copy Bundle Resources.
-
-### 3. Keys
+### 2. Keys
 
 Enter them in the app. They go to the Keychain. Nothing from `.env` is ever
 built in, and `./check-release.sh` verifies that for a Release build.
@@ -66,7 +48,7 @@ any key or network.
 Without an OpenAI key, speech uses the iPhone's own voices. Without a Tavily
 key there is no general web search, but places work through Apple Maps.
 
-### 4. Pairing and notifications
+### 3. Pairing and notifications
 
 Phones on the same Wi-Fi find each other with Bonjour and need no server. Nothing
 wakes a closed companion that way, so items arrive when it is opened.
@@ -97,7 +79,7 @@ environment. Release builds don't contain it.
 `python3 scripts/smoke_test_claude.py` makes one small paid request with the key
 in `.env`, without the app.
 
-### 5. Build and Run
+### 4. Build and run
 
 ```bash
 ./run.sh
@@ -109,38 +91,16 @@ in `.env`, without the app.
 
 Or open `HeyMac.xcodeproj` in Xcode. Real device recommended for performance testing.
 
-## Architecture
+## The face
 
-### Expression Manager
+`FacePose` in `Views/Desk/ExpressiveFace.swift` holds each expression as brow, eye and mouth
+positions in a 600-unit square. Poses blend into each other from wherever the
+face is, so a change can reverse halfway. The smile and the thinking face use
+the original artwork at rest. Reduce Motion switches directly.
 
-The `ExpressionManager` class manages:
-- Current expression state
-- Transition queue (prevents interruption during transitions)
-- Animation playback coordination
-- Manifest loading and animation lookup
-
-### Animation System
-
-**Idle Loops** (2.5 seconds):
-- Seamless looping animations
-- Fully drawn expression that repeats
-
-**Transitions** (0.5 seconds):
-- Morphing animation between two states
-- Uses interpolation of facial feature positions
-
-**State Machine Logic**:
-The smile and questioning face use a reversible 0.5-second SwiftUI transition
-in `ExpressiveFace`. The eye centers stay at x = 197 and 395
-in the 600-unit artwork as the brows and mouth change. Use frames 0000 and
-0014 of `transition_smiley_to_questioning` for the two image sets. Reduce Motion switches directly to the
-destination. The other manifest transitions use video playback.
-
-1. User requests expression change
-2. If transitioning, queue the request
-3. Play transition animation
-4. Switch to target state's idle loop
-5. Process queued requests if any
+To add an expression, add a pose and a case to `FaceExpression`, then show it from
+`AssistantViewModel`. [CHARACTER.md](../docs/CHARACTER.md) says when each one fits. The
+videos in `../animations` are the original drafts and aren't part of the app.
 
 ## Usage
 
@@ -163,39 +123,6 @@ to the edges. The stand layout uses the whole screen.
 
 Tap beside the face for Mute and Settings, or say “mute” or “open settings”. On a
 stand both are always visible. Tap a countdown to cancel its timer.
-
-## Technical Details
-
-- **Resolution**: 2436×1126 (iPhone X landscape)
-- **Frame Rate**: 30fps
-- **Format**: H.265/MP4 (iOS optimized)
-- **Animation Drawing**: Variable stroke width (tapered effect)
-- **Background**: iMac G4 photo background
-
-## Development Notes
-
-### Adding New Expressions
-
-1. Define state in `animations/face_states.py`
-2. Add to `ALL_STATES` dictionary
-3. Run `generate_all_assets.py`
-4. Add case to `ExpressionState` enum in Swift
-5. Update UI with new button
-
-### Optimizing Performance
-
-- Reduce resolution for smoother playback
-- Lower frame rate to 24fps
-- Use PNG sequences instead of H.265 if video decoding is slow
-- Pre-load next transition animation
-
-## Future Enhancements
-
-- [x] Web search tool (Tavily + Claude tool use)
-- [ ] More expressions (thinking, confused, excited)
-- [x] Speech-driven mouth movement
-- [ ] Servo control for screen tilt
-
 
 ## Tests
 

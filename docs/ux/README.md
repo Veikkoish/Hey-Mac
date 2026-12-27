@@ -68,7 +68,7 @@ speech recognition, explained first → a summary of what works right now, how t
 start, and how to find mute and settings. The summary changes if the microphone
 or Claude was declined.
 
-**Pairing.** The desk shows a code with the relay address in it. The companion
+**Pairing.** Both phones on the same Wi-Fi, no server. The desk shows a code. The companion
 scans it. Without a camera, the desk's “Share code” sends the same code as a
 link by AirDrop or Messages, and opening it on the other iPhone asks “Pair with
 ‘Kitchen desk’?” before anything connects, naming any desk it would replace.
@@ -102,8 +102,8 @@ what stops, including the pairing. Keys entered there and chats stay.
 
 **Delete my data.** Lists what goes, what the other phone keeps and that iOS
 permissions are turned off in iPhone Settings. Asks once more, then returns to
-first launch. If the relay can't be reached it says so and offers to try again
-or finish anyway, with undelivered data expiring within seven days.
+first launch. If the other iPhone can't be reached it says so and offers to try again
+or finish anyway.
 
 ## States
 
@@ -116,7 +116,7 @@ or finish anyway, with undelivered data expiring within seven days.
 | Bad key | “Claude rejected the key”, Update key | Same, opens Claude settings |
 | No credit | “Your Claude account is out of credit”, Add credit | Same, points to the Anthropic console |
 | Busy | “Claude is busy”, Try again | “Claude is busy. Try again soon.” |
-| Relay unreachable | Status row in From desk, retries by itself | Item waits and sends later, and it says so |
+| Other iPhone unreachable | Status row in From desk, retries by itself | Item waits and sends later, and it says so |
 | Unpaired by the other phone | “Kitchen desk ended the pairing”, Pair again. Items stay | Settings shows Pair iPhone |
 | Code expired or used | Asks for a new code | New code |
 | Camera denied | How to use Share code, “Open Settings”, Skip | Not used |
@@ -138,10 +138,9 @@ on the face and all icon buttons, announcements when replies finish. State is
 never shown by color alone. Reduce Motion stills the face. The hold gesture has
 visible, VoiceOver and spoken equivalents.
 
-## Relay
+## Away from home
 
-The phones need a relay to reach each other. The address comes from the app's
-default or Settings → Relay server on the desk, shown whether or not a phone is
-paired and linked from the pairing code. Plain http is refused outside the local
-network. Changing the address ends the current pairing. The companion
-learns it from the code. Status and connection errors appear in the same place.
+A relay is optional. It connects phones that don't share a Wi-Fi and is needed
+for notifications. Settings → Away from home on the desk takes its address. Plain
+http is refused outside the local network. Changing the address ends the current
+pairing, and the companion learns the new one from the code.
