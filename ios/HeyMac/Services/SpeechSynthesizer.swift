@@ -123,7 +123,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
                 await self?.speakWithOpenAI(text, generation: generation, timer: timer)
             }
         } else {
-            speakLocally(text)
+            speakLocally(text, volume: timer ? 1 : volume)
         }
     }
 
@@ -164,7 +164,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
-            player.volume = 1.0
+            player.volume = timer ? 1 : volume
             player.isMeteringEnabled = true
             player.prepareToPlay()
             audioPlayer = player
@@ -189,7 +189,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             }
             lastError = offline ? nil : message
             voiceDescription = "Local fallback · \(localVoiceDescription)"
-            speakLocally(text)
+            speakLocally(text, volume: timer ? 1 : volume)
         }
     }
 
@@ -242,12 +242,15 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
     // MARK: - Local AVSpeech
 
-    private func speakLocally(_ text: String) {
+    /// Softer at night. Alarms and timers never are.
+    private var volume: Float { settings.nightHours?.contains(Date()) == true ? 0.45 : 1 }
+
+    private func speakLocally(_ text: String, volume: Float) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = preferredLocalVoice ?? AVSpeechSynthesisVoice(language: "en-US")
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92
         utterance.pitchMultiplier = 1.0
-        utterance.volume = 1.0
+        utterance.volume = volume
         #if DEBUG
         if Launch.has("quiet") { utterance.volume = 0 }
         #endif

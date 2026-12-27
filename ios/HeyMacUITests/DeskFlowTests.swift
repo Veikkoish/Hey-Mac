@@ -215,6 +215,34 @@ final class DeskFlowTests: AppFlow {
         see(text("leaving it"))
     }
 
+    /// At night the face goes dim, and wakes up when someone touches it.
+    func testNight() {
+        launch("fresh,desk,night")
+        see(item("face"))
+        Thread.sleep(forTimeInterval: 3)
+        func light() -> Double {
+            let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: app.frame.size)
+            return Double(stride(from: 0, to: pixels.count, by: 16).reduce(0) { $0 + Int(pixels[$1]) }) / Double(pixels.count / 16)
+        }
+        let dim = light()
+        shot("Desk night")
+        item("face").tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertGreaterThan(light(), dim * 1.4)
+        shot("Desk night awake")
+    }
+
+    func testNightSettings() {
+        launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, open settings"])
+        tap(item("advance"))
+        find(item("row-Night"))
+        item("row-Night").tap()
+        see(text("Alarms and timers stay loud"))
+        checkOpening("Desk night settings", scrolls: true)
+        app.switches.firstMatch.switches.firstMatch.tap()
+        XCTAssertTrue(app.datePickers.firstMatch.waitForNonExistence(timeout: 3))
+    }
+
     /// Whatever the text size, both answers and the alarm's buttons stay in reach.
     func testDeskInLargestText() {
         launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, what's the weather in Helsinki?|Remind me to call Aino tomorrow at nine|Run the good night shortcut|Set a pasta timer for two seconds"], large: true)

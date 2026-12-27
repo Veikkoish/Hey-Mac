@@ -20,6 +20,10 @@ final class AppSettings: ObservableObject {
     @Published var relay: URL? { didSet { defaults.set(relay?.absoluteString, forKey: "relay") } }
     /// Which of the installed voices to use. Nil picks the best one.
     @Published var localVoice: String? { didSet { defaults.set(localVoice, forKey: "localVoice") } }
+    /// Dim and quiet between these hours.
+    @Published var dimsAtNight: Bool { didSet { defaults.set(dimsAtNight, forKey: "dimsAtNight") } }
+    @Published var night: NightHours { didSet { defaults.set([night.from, night.to], forKey: "night") } }
+    var nightHours: NightHours? { dimsAtNight ? night : nil }
     @Published private(set) var services: Set<Service>
 
     init(vault: any Vault, defaults: UserDefaults) {
@@ -33,6 +37,8 @@ final class AppSettings: ObservableObject {
         deskName = defaults.string(forKey: "deskName") ?? "Desk"
         relay = defaults.string(forKey: "relay").flatMap(RelayAddress.parse) ?? Brand.relay
         localVoice = defaults.string(forKey: "localVoice")
+        dimsAtNight = defaults.object(forKey: "dimsAtNight") as? Bool ?? true
+        night = (defaults.array(forKey: "night") as? [Int]).flatMap { $0.count == 2 ? NightHours(from: $0[0], to: $0[1]) : nil } ?? NightHours()
         services = Set(Service.allCases.filter { vault.read($0.rawValue)?.isEmpty == false })
     }
 
@@ -80,6 +86,8 @@ final class AppSettings: ObservableObject {
         deskName = "Desk"
         relay = Brand.relay
         localVoice = nil
+        dimsAtNight = true
+        night = NightHours()
         layout = .shell
         role = nil
         isSetUp = false

@@ -11,6 +11,7 @@ struct DeskView: View {
     @State private var chosenTimer: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var care = ScreenCare()
     @Environment(\.dynamicTypeSize) private var textSize
     @StateObject private var assistant: AssistantViewModel
 
@@ -41,6 +42,8 @@ struct DeskView: View {
                                               area.size.height / scale, available))
                     ZStack {
                         faceControl(diameter: diameter, height: diameter * scale)
+                            .offset(care.drift)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 6), value: care.drift)
                             .simultaneousGesture(muteHold)
                             .offset(x: showSidePanel ? -(panelWidth + 16) / 2 : 0)
                         if let alarm = assistant.finished.first {
@@ -145,10 +148,14 @@ struct DeskView: View {
                 .scaledToFill()
                 .ignoresSafeArea()
         }
+        .overlay { Color.black.opacity(care.isDim ? 0.45 : 0).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            .animation(.easeInOut(duration: care.isDim ? 2 : 0.3), value: care.isDim) }
         .statusBar(hidden: true)
         .onChange(of: scenePhase) { _, phase in
             assistant.visibility(phase)
         }
+        .onChange(of: careState, initial: true) { _, state in care.update(resting: state.resting, visible: state.visible, hours: state.hours) }
+        .onDisappear { care.update(resting: false, visible: false, hours: nil) }
         .onAppear {
             Task { await assistant.startContinuousListening() }
         }
@@ -156,6 +163,14 @@ struct DeskView: View {
         .onChange(of: assistant.isSessionActive) { _, active in if !active && conversations < 3 { conversations += 1 } }
         // System alerts take their button color from here.
         .preferredColorScheme(assistant.sheet == nil ? .dark : .light)
+    }
+
+    private struct CareState: Equatable { let resting, visible: Bool; let hours: NightHours? }
+    private var careState: CareState {
+        let isCalm = assistant.expression == .smile && !assistant.isSessionActive
+            && (assistant.state == .idle || assistant.state == .wakeListening)
+        let isClear = assistant.sheet == nil && assistant.finished.isEmpty && assistant.approval == nil && assistant.error == nil && !showsControls && chosenTimer == nil
+        return CareState(resting: isCalm && isClear, visible: scenePhase == .active, hours: settings.nightHours)
     }
 
     private func caption(_ text: String) -> some View {

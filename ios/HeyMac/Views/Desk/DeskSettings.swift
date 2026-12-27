@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DeskSettings: View {
-    enum Page: Hashable { case claude, search, voice, memory, layout, area, pairing, phone, relay, privacy, role, about, delete }
+    enum Page: Hashable { case claude, search, voice, memory, layout, night, area, pairing, phone, relay, privacy, role, about, delete }
     let close: () -> Void
     @State private var path: [Page]
     @EnvironmentObject private var settings: AppSettings
@@ -31,6 +31,7 @@ struct DeskSettings: View {
                 }
                 Section("This desk") {
                     row("Layout", settings.layout == .shell ? "Printed iMac" : "Stand", .layout)
+                    row("Night", settings.dimsAtNight ? "Dim" : "Off", .night)
                     row("Saved area", settings.deskArea ?? "None", .area)
                     row("Role", "Desk", .role)
                 }
@@ -61,6 +62,7 @@ struct DeskSettings: View {
         case .voice: VoicePage()
         case .memory: MemoryPage(keepsakes: app.keepsakes)
         case .layout: LayoutPage()
+        case .night: NightPage()
         case .area: AreaPage()
         case .relay: RelayPage()
         case .privacy: PrivacyPage(role: .desk)
@@ -89,6 +91,34 @@ private struct LayoutPage: View {
             Section {} footer: { Group { Text("The printed iMac covers the edges of the screen, so everything stays inside its opening. A stand uses the whole screen and always shows mute and settings.") }.foregroundStyle(Color.quiet) }
         }
         .navigationTitle("Layout").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct NightPage: View {
+    @EnvironmentObject private var settings: AppSettings
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Dim at night", isOn: $settings.dimsAtNight).tint(Color.brandFill)
+                if settings.dimsAtNight {
+                    DatePicker("From", selection: time(\.from), displayedComponents: .hourAndMinute)
+                    DatePicker("To", selection: time(\.to), displayedComponents: .hourAndMinute)
+                }
+            } footer: { Group {
+                Text("The face rests in the dark and speaks softly. It still listens, and wakes up when you talk to it or touch it. Alarms and timers stay loud.")
+            }.foregroundStyle(Color.quiet) }
+        }
+        .navigationTitle("Night").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func time(_ part: WritableKeyPath<NightHours, Int>) -> Binding<Date> {
+        let midnight = Calendar.current.startOfDay(for: Date())
+        return Binding {
+            Calendar.current.date(bySettingHour: settings.night[keyPath: part] / 60, minute: settings.night[keyPath: part] % 60, second: 0, of: midnight) ?? midnight
+        } set: {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+            settings.night[keyPath: part] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
     }
 }
 
