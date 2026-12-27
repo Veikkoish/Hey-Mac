@@ -11,6 +11,7 @@ struct DeskView: View {
     @State private var chosenTimer: String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @StateObject private var assistant: AssistantViewModel
 
     init(app: AppModel) {
@@ -234,7 +235,8 @@ struct DeskView: View {
 
     private func dialogueSidePanel(showTranscript: Bool, maxHeight: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if showTranscript {
+            // At the largest sizes the answer needs all the room.
+            if showTranscript, !textSize.isAccessibilitySize || (assistant.response.isEmpty && assistant.error == nil) {
                 Text(assistant.transcript)
                     .accessibilityIdentifier("transcript")
                     .lineLimit(3)
@@ -390,6 +392,7 @@ struct DeskPill: ButtonStyle {
 private struct AlarmPanel: View {
     let alarm: NamedTimers.Finished
     let assistant: AssistantViewModel
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -401,7 +404,7 @@ private struct AlarmPanel: View {
                 Button("Repeat") { Task { await assistant.answerTimer(repeatTimer: true) } }
                     .buttonStyle(DeskButton()).accessibilityIdentifier("repeatTimer")
             }
-            if !assistant.isMuted { Text("Or say “stop” or “repeat”.").font(.body).foregroundStyle(.white) }
+            if !assistant.isMuted, !textSize.isAccessibilitySize { Text("Or say “stop” or “repeat”.").font(.body).foregroundStyle(.white) }
         }
     }
 }
@@ -410,22 +413,33 @@ private struct ApprovalPanel: View {
     let request: BrainApproval
     let deadline: Date
     let decide: (Bool) -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(request.title).font(.title3.weight(.semibold)).accessibilityIdentifier("approval")
-                if !request.detail.isEmpty { Text(request.detail).font(.body) }
+            // Large text scrolls, so that both answers stay in view.
+            ViewThatFits(in: .vertical) {
+                question
+                ScrollView { question }
             }
-            .foregroundStyle(.black.opacity(0.9)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(.white.opacity(0.9), in: .rect(cornerRadius: 12))
             HStack(spacing: 12) {
                 Button(request.no) { decide(false) }.buttonStyle(DeskButton()).accessibilityIdentifier("decline")
                 Button(request.yes) { decide(true) }.buttonStyle(DeskButton(main: true)).accessibilityIdentifier("allow-once")
             }
-            Text("Tap to allow, or say “no”. Declines automatically in \(Text(timerInterval: Date()...max(Date(), deadline), countsDown: true)).")
-                .font(.callout.monospacedDigit()).foregroundStyle(.white)
+            if !textSize.isAccessibilitySize {
+                Text("Tap to allow, or say “no”. Declines automatically in \(Text(timerInterval: Date()...max(Date(), deadline), countsDown: true)).")
+                    .font(.callout.monospacedDigit()).foregroundStyle(.white)
+            }
         }
+    }
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(request.title).font(.title3.weight(.semibold)).accessibilityIdentifier("approval")
+            if !request.detail.isEmpty { Text(request.detail).font(.body) }
+        }
+        .foregroundStyle(.black.opacity(0.9)).padding(12).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

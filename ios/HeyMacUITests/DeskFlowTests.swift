@@ -215,6 +215,35 @@ final class DeskFlowTests: AppFlow {
         see(text("leaving it"))
     }
 
+    /// Whatever the text size, both answers and the alarm's buttons stay in reach.
+    func testDeskInLargestText() {
+        launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, what's the weather in Helsinki?|Remind me to call Aino tomorrow at nine|Run the good night shortcut|Set a pasta timer for two seconds"], large: true)
+        func next() {
+            let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+            _ = XCTWaiter.wait(for: [listening], timeout: 20)
+            item("advance").tap()
+        }
+        tap(item("advance"))
+        see(text("Helsinki: snow"))
+        checkOpening("Desk large text answer", scrolls: true)
+        next()
+        see(text("Let me use your reminders?"))
+        checkOpening("Desk large text permission", scrolls: true)
+        XCTAssertTrue(item("decline").isHittable && item("allow-once").isHittable)
+        tap(item("allow-once"))
+        see(text("Remind you: call Aino"))
+        checkOpening("Desk large text approval", scrolls: true)
+        XCTAssertTrue(item("decline").isHittable && item("allow-once").isHittable)
+        tap(item("decline"))
+        next()
+        see(text("Run the shortcut"))
+        tap(item("decline"))
+        next()
+        see(item("dismissTimer"), 15)
+        checkOpening("Desk large text alarm", scrolls: true)
+        XCTAssertTrue(item("dismissTimer").isHittable && item("repeatTimer").isHittable)
+    }
+
     func testFaceFollowsTheConversation() {
         launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac|are you offline?|thanks"])
         tap(item("advance"))
