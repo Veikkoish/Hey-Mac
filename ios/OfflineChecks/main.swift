@@ -366,3 +366,27 @@ try Data("{broken".utf8).write(to: attic.appending(path: "memories.json"))
 Keepsakes(folder: attic).clear()
 precondition(try! FileManager.default.contentsOfDirectory(atPath: attic.path).isEmpty)
 try FileManager.default.removeItem(at: attic)
+
+// Two phones, one shopping list. The latest change to each thing wins, in any order, any number of times.
+let kitchen = Keepsakes(folder: nil), pocket = Keepsakes(folder: nil)
+var toPocket: [ListChange] = [], toKitchen: [ListChange] = []
+kitchen.changed = { toPocket += $0 }
+pocket.changed = { toKitchen += $0 }
+func shown(_ side: Keepsakes) -> [String] { side.lists.items.flatMap { list in list.items.map { "\(list.name): \($0.lowercased())" } }.sorted() }
+_ = kitchen.add(["milk", "eggs"], to: "shopping")
+_ = pocket.add(["Milk", "bread"], to: "shopping")
+precondition(pocket.merge(kitchen.snapshot) && kitchen.merge(pocket.snapshot) && shown(kitchen) == shown(pocket) && shown(kitchen).count == 3)
+(toPocket, toKitchen) = ([], [])
+_ = pocket.remove(["milk"], from: "shopping") // in the shop, out of reach
+_ = kitchen.add(["coffee"], to: "shopping")
+let away = toPocket + kitchen.snapshot // old news about milk arrives late
+precondition(kitchen.merge(toKitchen) && pocket.merge(away) && pocket.merge(away.reversed()) && kitchen.merge(pocket.snapshot))
+precondition(shown(kitchen) == ["shopping: bread", "shopping: coffee", "shopping: eggs"] && shown(pocket) == shown(kitchen))
+(toPocket, toKitchen) = ([], [])
+precondition(kitchen.merge([.init(list: "shopping", item: "tea", isOn: true, date: .distantFuture)]) && toPocket.isEmpty, "Merging must not echo")
+_ = kitchen.remove(["tea"], from: "shopping") // beats a clock that runs ahead
+precondition(pocket.merge(kitchen.snapshot) && shown(pocket) == shown(kitchen) && shown(kitchen).count == 3)
+kitchen.forgetEverything()
+precondition(pocket.merge(toPocket) && kitchen.merge(pocket.snapshot) && shown(pocket).isEmpty && shown(kitchen).isEmpty)
+let sealed = try JSONDecoder().decode(PeerMessage.self, from: JSONEncoder().encode(PeerMessage.lists(kitchen.snapshot)))
+precondition(sealed == .lists(kitchen.snapshot))

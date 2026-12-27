@@ -14,11 +14,25 @@ nonisolated enum PeerMessage: Codable, Sendable, Equatable {
     case claudeKey(String)
     /// The companion has no key, or its owner chose not to share it.
     case noKey(declined: Bool)
+    /// Things added to or taken off the shared lists.
+    case lists([ListChange])
 
     /// The only thing about a message the relay learns besides its size.
     var notice: String? {
         guard case .item(let item) = self else { return nil }
         return item.kind == .timer ? "timer" : "item"
+    }
+}
+
+/// The latest word on one thing on one list. The newest wins, whichever phone it came from.
+nonisolated struct ListChange: Codable, Sendable, Equatable, Identifiable {
+    let list: String
+    let item: String
+    let isOn: Bool
+    let date: Date
+    var id: String { Self.key(list, item) }
+    static func key(_ list: String, _ item: String) -> String {
+        "\(list)|\(item)".folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 }
 

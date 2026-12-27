@@ -67,6 +67,30 @@ final class CompanionTests: AppFlow {
         see(text("What do you need?"))
     }
 
+    func testListsInTheShop() {
+        launch("fresh,companion,memories")
+        tap(app.tabBars.buttons["Lists"])
+        see(button("rye bread"))
+        shot("Lists")
+        tap("rye bread")
+        XCTAssertEqual(button("rye bread").value as? String, "Done")
+        tap("milk")
+        shot("Lists ticked")
+        tap("milk")
+        XCTAssertEqual(button("milk").value as? String, "Not done")
+        item("add-shopping").tap()
+        item("add-shopping").typeText("tomatoes, basil\n")
+        see(button("basil"))
+        tap("New list")
+        app.alerts.textFields.firstMatch.typeText("packing")
+        app.alerts.buttons["Create"].tap()
+        tap(item("add-packing"))
+        item("add-packing").typeText("socks\n")
+        see(button("socks"))
+        shot("Lists two")
+        checkTargets()
+    }
+
     func testPairingWithoutTheCamera() {
         launch("fresh,companion,camera-ask")
         tap(app.tabBars.buttons["Settings"])

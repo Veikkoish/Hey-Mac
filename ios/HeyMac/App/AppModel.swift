@@ -5,7 +5,7 @@ import UserNotifications
 /// Owns what both roles share.
 @MainActor
 final class AppModel: ObservableObject {
-    enum Tab { case chats, inbox, settings }
+    enum Tab { case chats, inbox, lists, settings }
 
     let settings: AppSettings
     let link: PeerLink
@@ -68,6 +68,7 @@ final class AppModel: ObservableObject {
         link = PeerLink(vault: settings.vault, name: settings.role == .desk ? settings.deskName : UIDevice.current.name)
         link.received = { [weak self] in self?.receive($0) ?? false }
         returnKeyAfterPairing()
+        shareLists()
         #if DEBUG
         prepareDemo()
         #endif
@@ -92,6 +93,24 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var sharing: AnyCancellable?
+
+    /// Lists are the same on both phones. Each sends what it has when they pair or the app starts, then every change.
+    private func shareLists() {
+        keepsakes.changed = { [weak self] in self?.send($0) }
+        sharing = link.$peer.map { $0 != nil }.removeDuplicates().sink { [weak self] isPaired in
+            guard isPaired else { return }
+            Task { @MainActor in if let self { self.send(self.keepsakes.snapshot) } }
+        }
+    }
+
+    private func send(_ changes: [ListChange]) {
+        guard link.isPaired, !changes.isEmpty else { return }
+        // Small enough for the relay, whatever is on the list.
+        let parts = stride(from: 0, to: changes.count, by: 80).map { Array(changes[$0..<min($0 + 80, changes.count)]) }
+        Task { for part in parts { _ = await link.send(.lists(part)) } }
+    }
+
     // MARK: - Messages from the other phone
 
     /// False if it couldn't be stored, so the other phone keeps it and tries again.
@@ -114,6 +133,7 @@ final class AppModel: ObservableObject {
         case .noKey(let declined):
             guard settings.role == .desk else { return true }
             keyAnswer = declined ? .declined : .missing
+        case .lists(let changes): return keepsakes.merge(changes)
         }
         return true
     }

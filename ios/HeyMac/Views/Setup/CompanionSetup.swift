@@ -236,7 +236,7 @@ struct ShareKeyPage: View {
     var body: some View {
         let hasKey = settings.services.contains(.claude)
         PhonePage(title: "Paired with \(link.peer?.name ?? "your desk")") {
-            Text("Links, results and finished timers will arrive under From desk.").foregroundStyle(Color.quiet)
+            Text("Links, results and finished timers will arrive under From desk. Your lists stay the same on both.").foregroundStyle(Color.quiet)
             if hasKey {
                 Text("Use your Claude key on the desk?").font(.title2.bold()).padding(.top, 8)
                 Text("The key travels encrypted, so you don't have to type it there. Both phones will use your account. Unpairing removes it from the desk.")

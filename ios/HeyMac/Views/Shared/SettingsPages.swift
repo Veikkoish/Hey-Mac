@@ -134,9 +134,9 @@ struct MemoryPage: View {
         }
         .navigationTitle("Memory and lists").navigationBarTitleDisplayMode(.inline)
         .alert("Forget everything here?", isPresented: $confirming) {
-            Button("Forget", role: .destructive) { keepsakes.clear() }
+            Button("Forget", role: .destructive) { keepsakes.forgetEverything() }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Memories and lists on this iPhone are deleted. This can't be undone.") }
+        } message: { Text("Deletes the memories on this iPhone, and the lists here and on a paired iPhone. This can't be undone.") }
     }
 
     private func row(_ text: String, remove: @escaping () -> Void) -> some View {

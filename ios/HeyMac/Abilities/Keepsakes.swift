@@ -1,6 +1,6 @@
 import Foundation
 
-/// A list the user keeps with Hey Mac. Stays on this iPhone.
+/// A list the user keeps with Hey Mac. The same on both paired phones.
 nonisolated struct KeptList: Codable, Identifiable, Equatable, Sendable {
     var id: String { name }
     let name: String
@@ -19,13 +19,90 @@ nonisolated struct Memory: Codable, Identifiable, Equatable, Sendable {
 final class Keepsakes {
     let lists: Saved<KeptList>
     let memories: Saved<Memory>
+    /// What happened to each thing, so that two phones can agree later.
+    private let changes: Saved<ListChange>
+    /// Tells the other phone.
+    var changed: ([ListChange]) -> Void = { _ in }
 
     init(folder: URL?) {
         lists = Saved("lists", folder: folder)
         memories = Saved("memories", folder: folder)
+        changes = Saved("list-changes", folder: folder)
     }
 
-    func clear() { lists.erase(); memories.erase() }
+    /// Deletes everything on this iPhone and tells nobody.
+    func clear() { lists.erase(); memories.erase(); changes.erase() }
+
+    /// The user empties it all. Shared lists go on both phones, or they would come back.
+    func forgetEverything() {
+        memories.erase()
+        store([])
+    }
+
+    // MARK: - Lists on two phones
+
+    /// Every change made here goes through this.
+    private func store(_ new: [KeptList]) {
+        let old = lists.items, kept = new.filter { !$0.items.isEmpty }
+        lists.items = kept
+        func all(_ lists: [KeptList]) -> [(String, String)] { lists.flatMap { list in list.items.map { (list.name, $0) } } }
+        let before = Set(all(old).map { ListChange.key($0.0, $0.1) }), after = Set(all(kept).map { ListChange.key($0.0, $0.1) })
+        let on = all(kept).filter { !before.contains(ListChange.key($0.0, $0.1)) }, off = all(old).filter { !after.contains(ListChange.key($0.0, $0.1)) }
+        let made = on.map { change($0.0, $0.1, true) } + off.map { change($0.0, $0.1, false) }
+        guard !made.isEmpty else { return }
+        note(made)
+        changed(made)
+    }
+
+    /// Later than anything known about it, even if the other phone's clock is ahead.
+    private func change(_ list: String, _ item: String, _ isOn: Bool) -> ListChange {
+        let last = changes.items.first { $0.id == ListChange.key(list, item) }?.date ?? .distantPast
+        return ListChange(list: list, item: item, isOn: isOn, date: max(Date(), last.addingTimeInterval(0.001)))
+    }
+
+    private func note(_ made: [ListChange]) {
+        let ids = Set(made.map(\.id)), monthAgo = Date().addingTimeInterval(-30 * 86400)
+        changes.items = changes.items.filter { !ids.contains($0.id) && ($0.isOn || $0.date > monthAgo) } + made
+    }
+
+    /// Everything the other phone needs to catch up.
+    var snapshot: [ListChange] {
+        let known = Set(changes.items.map(\.id))
+        // Kept before phones shared lists, so any real change beats it.
+        let older = lists.items.flatMap { list in list.items.map { ListChange(list: list.name, item: $0, isOn: true, date: Date(timeIntervalSince1970: 0)) } }
+        return changes.items + older.filter { !known.contains($0.id) }
+    }
+
+    /// Changes from the other phone. False if they couldn't be saved.
+    func merge(_ theirs: [ListChange]) -> Bool {
+        var known = Dictionary(changes.items.map { ($0.id, $0) }) { $1 }, new = lists.items, news: [String: ListChange] = [:]
+        for raw in theirs.prefix(500) {
+            let name = String(AbilityCommand.listName(raw.list).prefix(40)), item = String(raw.item.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+            guard !item.isEmpty else { continue }
+            // A clock far ahead must not win forever.
+            let one = ListChange(list: name, item: item, isOn: raw.isOn, date: min(raw.date, Date().addingTimeInterval(300)))
+            if let mine = known[one.id], mine.date > one.date || (mine.date == one.date && (mine.isOn == one.isOn || !mine.isOn)) { continue }
+            let index = new.firstIndex { Self.same($0.name, name) }
+            if one.isOn {
+                if let index {
+                    if !new[index].items.contains(where: { Self.same($0, item) }) {
+                        guard new[index].items.count < 200 else { continue }
+                        new[index].items.append(item)
+                    }
+                } else {
+                    guard new.count < 40 else { continue }
+                    new.append(KeptList(name: name, items: [item]))
+                }
+            } else if let index { new[index].items.removeAll { Self.same($0, item) } }
+            known[one.id] = one
+            news[one.id] = one
+        }
+        lists.items = new.filter { !$0.items.isEmpty }
+        if !news.isEmpty { note(Array(news.values)) } else if !changes.isSaved { changes.save() }
+        if !lists.isSaved { lists.save() }
+        return lists.isSaved && changes.isSaved
+    }
+
     private static let unsaved = "I couldn't save that. This iPhone may be full."
 
     private static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
@@ -38,7 +115,7 @@ final class Keepsakes {
         guard list.items.count + new.count <= 200, lists.items.count < 40 || lists.items.contains(where: { $0.id == list.id }) else { return "That list is full. Clear it first." }
         guard !new.isEmpty else { return "\(Self.spoken(clean).capitalizedFirst) \(clean.count == 1 ? "is" : "are") already on your \(name) list." }
         list.items += new
-        lists.items = lists.items.filter { $0.id != list.id } + [list]
+        store(lists.items.filter { $0.id != list.id } + [list])
         guard lists.isSaved else { return Self.unsaved }
         return "Added \(Self.spoken(new)) to your \(name) list."
     }
@@ -58,14 +135,16 @@ final class Keepsakes {
             if found.count > 1 { return "Which one: \(found.prefix(4).formatted(.list(type: .or).locale(Locale(identifier: "en_US"))))?" }
             if let one = found.first { gone.append(one) } else { missing.append(item) }
         }
-        lists.items[index].items.removeAll { gone.contains($0) }
+        var new = lists.items
+        new[index].items.removeAll { gone.contains($0) }
+        store(new)
         guard !gone.isEmpty else { return "I don't see \(Self.spoken(missing)) on your \(name) list." }
         return "\(Self.spoken(gone).capitalizedFirst) \(gone.count == 1 ? "is" : "are") off your \(name) list." + (missing.isEmpty ? "" : " I didn't see \(Self.spoken(missing)).")
     }
 
     func empty(_ name: String) -> String {
         guard let list = lists.items.first(where: { Self.same($0.name, name) }), !list.items.isEmpty else { return "Your \(name) list is already empty." }
-        lists.items.removeAll { $0.id == list.id }
+        store(lists.items.filter { $0.id != list.id })
         return "Cleared \(list.items.count) \(list.items.count == 1 ? "thing" : "things") from your \(name) list."
     }
 

@@ -36,7 +36,7 @@ final class PairingTests: AppFlow {
         app.terminate()
         let timer = "Hey Mac, set a %@ timer for three seconds"
         launch("fresh", ["HEYMAC_RELAY": relay,
-                         "HEYMAC_SAY": ["Hey Mac, compare two keyboards and send me both", String(format: timer, "tea"),
+                         "HEYMAC_SAY": ["Hey Mac, compare two keyboards and send me both", "Add oat milk to my shopping list", String(format: timer, "tea"),
                                         String(format: timer, "pasta"), String(format: timer, "rice")].joined(separator: "|")])
         tap(item("choose-desk"))
         tap("Continue")
@@ -57,6 +57,10 @@ final class PairingTests: AppFlow {
         tap(item("advance"))
         see(text("on its way to your phone"), 15)
         shot("Desk sent")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+        _ = XCTWaiter.wait(for: [ready], timeout: 20)
+        item("advance").tap()
+        see(text("Added oat milk"), 15)
         ring()
         wait("background")
         ring()
@@ -116,6 +120,13 @@ final class PairingTests: AppFlow {
         see(text("Tea timer finished"), 40)
         see(text("Connected"))
         shot("From desk")
+        // Said at the desk, ticked off in the shop.
+        tap(app.tabBars.buttons["Lists"])
+        see(button("oat milk"), 20)
+        shot("Shared list")
+        tap("oat milk")
+        XCTAssertEqual(button("oat milk").value as? String, "Done")
+        tap(app.tabBars.buttons["From desk"])
 
         if relay.isEmpty {
             XCTAssertFalse(text("Know when something arrives").exists)
