@@ -17,7 +17,7 @@ iPhone XS and plug it in. Or stand any iPhone on a stand.
 | “Add milk and eggs to my shopping list” | Keeps your lists |
 | “Remind me to call Aino tomorrow at nine” | Asks first, then adds it to Reminders |
 | “Remember that I'm allergic to nuts” | Remembers, until you delete it |
-| “Run the good night shortcut” | Runs any Apple Shortcut you made, lights and music included |
+| “Run the good night shortcut” | Runs any Apple Shortcut you made, lights and music included ([recipes](docs/SHORTCUTS.md)) |
 | “Find a quiet café near me” | Finds places, with directions for your phone |
 | “Compare these two keyboards” | Reads the web and tells you which and why |
 | “Send me that” | Puts the links on your everyday iPhone |
