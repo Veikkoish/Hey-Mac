@@ -43,7 +43,7 @@ struct ListsView: View {
                 }
             }
             // The row to type in stays above the keyboard.
-            .onChange(of: typing) {
+            .onChange(of: [typing ?? "", "\(lists.items.flatMap(\.items).count)"]) {
                 guard let typing else { return }
                 Task { try? await Task.sleep(for: .milliseconds(400)); withAnimation { page.scrollTo("add-" + typing, anchor: .center) } }
             } }

@@ -7,9 +7,16 @@ import SwiftUI
 final class ScreenCare: ObservableObject {
     @Published private(set) var drift = CGSize.zero
     @Published private(set) var isDim = false
+    /// The phone is hot, which a closed shell makes likelier. At rest the face holds still and the screen goes darker.
+    @Published private(set) var isHot = false
+    private var isLowered = false
     private var clock: Task<Void, Never>?
-    private var brightness: CGFloat?
-    private static let night: CGFloat = 0.12
+    /// Kept on disk, or a crash at night would leave the screen dark for good.
+    private var brightness: Double? {
+        get { UserDefaults.standard.object(forKey: "brightnessBeforeNight") as? Double }
+        set { UserDefaults.standard.set(newValue, forKey: "brightnessBeforeNight") }
+    }
+    private static let night = 0.12
 
     /// Call whenever something that matters changes. Checks the time by itself once a minute.
     func update(resting: Bool, visible: Bool, hours: NightHours?) {
@@ -33,17 +40,24 @@ final class ScreenCare: ObservableObject {
         #if DEBUG
         if Launch.has("night") { isNight = true }
         #endif
-        let dim = resting && visible && isNight
-        if dim != isDim { isDim = dim }
+        let hot = [.serious, .critical].contains(ProcessInfo.processInfo.thermalState)
+        if hot != isHot { isHot = hot }
+        let dark = resting && visible && isNight, dim = resting && visible && (isNight || hot)
+        if dark != isDim { isDim = dark }
         let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
-        if dim, brightness == nil, let screen, screen.brightness > Self.night {
-            brightness = screen.brightness
-            screen.brightness = Self.night
+        if dim, !isLowered, let screen {
+            // After a restart in the night the one on disk is the real one.
+            if screen.brightness > Self.night {
+                brightness = brightness ?? screen.brightness
+                screen.brightness = Self.night
+            }
+            isLowered = true
         } else if !dim, let before = brightness {
             brightness = nil
             // Someone may have moved the slider meanwhile. That choice stays.
             if let screen, abs(screen.brightness - Self.night) < 0.05 { screen.brightness = before }
         }
+        if !dim { isLowered = false }
     }
 
     /// A few points at a time, never far enough to touch the printed frame.

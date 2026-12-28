@@ -22,9 +22,11 @@ up. Ask something and it answers in a sentence, not a lecture.
 
 WORKS RIGHT AWAY, WITHOUT AN ACCOUNT
 • Timers with names, as many as the kitchen needs
+• Alarms while the app is open, and a face that dims at night
 • Weather, today and tomorrow
 • Your calendar and reminders, read out when you ask
-• Shopping lists and to-dos
+• Shopping lists and to-dos, the same on both iPhones
+• “Undo that” when it got you wrong
 • A short briefing when you say good morning
 • Places nearby, with directions
 • Your own Shortcuts, for lights, music or anything else
@@ -39,8 +41,8 @@ Your everyday iPhone runs the same app. Chat by typing, and get links and finish
 timers from your desk. The two connect directly over your Wi-Fi, encrypted.
 
 IT ASKS FIRST
-Nothing is sent, added or run without a tap from you. Someone talking in the room
-can say no for you, never yes.
+Nothing goes into your Reminders and no shortcut runs without a tap from you. Someone
+talking in the room can say no for you, never yes.
 
 PRIVATE BY DESIGN
 No account, no ads, no tracking, and no server of ours. It remembers only what you

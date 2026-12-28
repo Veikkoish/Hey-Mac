@@ -1,14 +1,16 @@
 import SwiftUI
 
 struct DeskSettings: View {
-    enum Page: Hashable { case claude, search, voice, memory, layout, night, area, pairing, phone, relay, privacy, role, about, delete }
+    enum Page: Hashable { case claude, search, voice, memory, layout, night, alarms, area, pairing, phone, relay, privacy, role, about, delete }
+    let assistant: AssistantViewModel
     let close: () -> Void
     @State private var path: [Page]
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var link: PeerLink
     @EnvironmentObject private var app: AppModel
 
-    init(start: Page?, close: @escaping () -> Void) {
+    init(start: Page?, assistant: AssistantViewModel, close: @escaping () -> Void) {
+        self.assistant = assistant
         self.close = close
         _path = State(initialValue: start.map { [$0] } ?? [])
     }
@@ -32,6 +34,7 @@ struct DeskSettings: View {
                 }
                 Section("This desk") {
                     row("Layout", settings.layout == .shell ? "Printed iMac" : "Stand", .layout)
+                    row("Alarms", "", .alarms)
                     row("Night", settings.dimsAtNight ? "Dim" : "Off", .night)
                     row("Saved area", settings.deskArea ?? "None", .area)
                     row("Role", "Desk", .role)
@@ -53,7 +56,10 @@ struct DeskSettings: View {
     }
 
     private func row(_ title: String, _ value: String, _ page: Page) -> some View {
-        NavigationLink(value: page) { LabeledContent(title, value: value) }.accessibilityIdentifier("row-\(title)")
+        NavigationLink(value: page) {
+            // An empty value leaves VoiceOver with nothing to read.
+            if value.isEmpty { Text(title) } else { LabeledContent(title, value: value) }
+        }.accessibilityIdentifier("row-\(title)")
     }
 
     @ViewBuilder private func destination(_ page: Page) -> some View {
@@ -64,6 +70,7 @@ struct DeskSettings: View {
         case .memory: MemoryPage(keepsakes: app.keepsakes)
         case .layout: LayoutPage()
         case .night: NightPage()
+        case .alarms: AlarmsPage(assistant: assistant)
         case .area: AreaPage()
         case .relay: RelayPage()
         case .privacy: PrivacyPage(role: .desk)
@@ -74,7 +81,7 @@ struct DeskSettings: View {
         case .pairing:
             DeskPairing(cancel: { path = [] }, done: { path = [] })
                 .foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 8).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { Image("G4Background").resizable().scaledToFill().ignoresSafeArea() }
+                .background { Image(decorative: "G4Background").resizable().scaledToFill().ignoresSafeArea() }
                 .navigationBarBackButtonHidden().toolbarVisibility(.hidden, for: .navigationBar)
         }
     }
@@ -168,5 +175,28 @@ private struct PhonePairPage: View {
             Button("Unpair", role: .destructive) { Task { await link.unpair(); gone() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Links and finished timers stop arriving there. A Claude key it shared is removed from this desk.") }
+    }
+}
+
+private struct AlarmsPage: View {
+    @ObservedObject var assistant: AssistantViewModel
+    var body: some View {
+        Form {
+            Section {
+                ForEach(assistant.alarmItems.sorted { $0.next < $1.next }) { alarm in
+                    HStack {
+                        Text(Abilities.clock(alarm.next)).font(.title3.monospacedDigit())
+                        Text(alarm.days.isEmpty ? alarm.next.formatted(.relative(presentation: .named)) : alarm.spokenDays).foregroundStyle(Color.quiet)
+                        Spacer()
+                        Button("Delete", systemImage: "trash", role: .destructive) { assistant.deleteAlarm(alarm) }
+                            .labelStyle(.iconOnly).foregroundStyle(.red).frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel("Delete the \(Abilities.clock(alarm.next)) alarm")
+                    }
+                }
+                if assistant.alarmItems.isEmpty { Text("No alarms.").foregroundStyle(Color.quiet) }
+            } footer: { Text("Say “wake me on weekdays at 6:30”. Keep the desk open and plugged in, or you only get a notification.").foregroundStyle(Color.quiet) }
+        }
+        .buttonStyle(.borderless)
+        .navigationTitle("Alarms").navigationBarTitleDisplayMode(.inline)
     }
 }

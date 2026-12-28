@@ -101,7 +101,7 @@ struct DeskStage<Content: View>: View {
             content.padding(Self.inset(area.size, layout)).frame(width: area.size.width, height: area.size.height)
         }
         .ignoresSafeArea(.container)
-        .background { Image("G4Background").resizable().scaledToFill().overlay(.black.opacity(0.3)).ignoresSafeArea() }
+        .background { Image(decorative: "G4Background").resizable().scaledToFill().overlay(.black.opacity(0.3)).ignoresSafeArea() }
         .foregroundStyle(.white)
         .persistentSystemOverlays(.hidden)
         .statusBarHidden()

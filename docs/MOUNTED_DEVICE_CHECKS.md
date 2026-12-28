@@ -25,6 +25,12 @@ power connection and room noise. Mark each check pass, fail or untested.
 | Nearby search | Try Helsinki with permission denied, then “near me” using the saved area and a one-time approximate fix. Change the town in a follow-up. | Named area works without GPS. No fabricated places or hours. Verify provider results against real branches. |
 | Timer voice | Set a ten-minute pasta timer. Repeat offline and after reconnecting. Remain silent at two speaker levels. | Normal voice when configured online, local voice offline. No stage directions or echo. Countdown remains visible in standby and mute. |
 | Alarm controls | Start two short timers. Try Stop and Repeat, then “dismiss”, “cancel”, “OK”, “thanks” and “repeat”. Try mute and background separately. | One foreground chime loop, prompt silence on dismissal and a full interval on repeat. No stray command or second foreground alert. Check system notification when backgrounded. |
+| Alarm | “Wake me in two minutes” with the desk open. Repeat with Control Center open, during a reply, muted, and with the app closed. | Rings until stopped when open, one notification when closed. “Stop the alarm” works while it rings. |
+| Night | Settings → Night, From a minute ago. Speak, wait, then set it to end. | Dims, wakes when spoken to, softer voice, and the old brightness comes back. |
+| Repeating reminder | “Remind me to stretch every weekday at three.” | Right days in the Reminders app, it repeats after being ticked off, and the second one also alerts. |
+| Heat | Run a full day in the closed shell, on charge. | Warm at most. If iOS reports heat, the face holds still and the screen dims. |
+| App expiry | Settings → About, installed from Xcode. | “Works until” shows a date a week or a year ahead. If the row is missing, iOS hides it and the warning can't work. |
+| Undo | “Set a tea timer for five minutes”, “no, ten”, “undo that”. | Heard correctly without the wake phrase, and the timer is gone at the end. |
 
 ## Two iPhones
 
@@ -40,6 +46,7 @@ None of this can be tested in a simulator.
 | Delivery | “Compare two keyboards and send me both”, companion open, then closed. | Arrives at once when open, on next opening when closed. |
 | Push | With a relay that has APNs set up, close the companion and finish a timer on the desk. | One notification without the content. Tapping it opens From desk. |
 | Standby | Leave the desk on for a day. | Screen stays on, no heat or missed wakes, the companion still connects within ten seconds. |
+| Shared lists | Add milk by voice at the desk, tick it off on the companion. Repeat with the companion away from Wi-Fi, then come back. | Both phones show the same list, and nothing comes back. |
 | Network change | Take the companion off Wi-Fi, finish a timer, come back. Restart the router once. | Reconnects by itself. Nothing is lost or doubled. |
 | Unpair | Unpair on the companion while the desk is off, then turn it on. | The desk says who ended it and its shared Claude key is gone. |
 | VoiceOver | Go through setup, a chat and pairing with VoiceOver on. | Everything is announced and reachable. Replies are read once. |

@@ -36,6 +36,12 @@ class AssistantViewModel: ObservableObject {
     private var conversation = Conversation()
     private let timers: NamedTimers
     private let alarms: Alarms
+    @Published private(set) var alarmItems: [WakeAlarm] = []
+    func deleteAlarm(_ alarm: WakeAlarm) { alarms.delete(alarm) }
+    private var ringing: Task<Void, Never>?
+    private var ringsUntil = Date.distantPast
+    /// Stays on screen until the next conversation.
+    private(set) var missedAlarm: String?
     @Published private(set) var countdowns: [String: Date] = [:]
     @Published private(set) var finished: [NamedTimers.Finished] = []
     private let chime = TimerChime()
@@ -44,7 +50,8 @@ class AssistantViewModel: ObservableObject {
 
     private func watchTimers() {
         timers.changed = { [weak self] dates in self?.scheduleExpiry(dates) }
-        alarms.changed = { [weak self] in if let self { self.scheduleExpiry(self.timers.deadlines) } }
+        alarms.changed = { [weak self] in if let self { self.alarmItems = self.alarms.items; self.scheduleExpiry(self.timers.deadlines) } }
+        alarmItems = alarms.items
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
             NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in self?.alarms.realign() }.store(in: &cancellables)
         }
@@ -68,7 +75,7 @@ class AssistantViewModel: ObservableObject {
         if visible {
             checkTimers()
             scheduleExpiry(timers.deadlines)
-            if !finished.isEmpty { chime.start() }
+            if !finished.isEmpty { ring() }
         } else {
             chime.stop()
         }
@@ -77,10 +84,11 @@ class AssistantViewModel: ObservableObject {
     private func checkTimers() {
         guard foreground else { return }
         let (ringing, missed) = alarms.collectDue()
-        if let missed = missed.last { error = "I wasn't open for your \(Abilities.clock(missed.next)) alarm." }
+        if let missed = missed.last { missedAlarm = "I wasn't open for your \(Abilities.clock(missed.next)) alarm."; error = missedAlarm }
         let due = timers.collectFinished() + ringing.map { NamedTimers.Finished(name: "It's \(Abilities.clock($0.next))", seconds: 0, date: $0.next, isAlarm: true) }
         guard !due.isEmpty else { return }
         finished.append(contentsOf: due)
+        ringsUntil = Date().addingTimeInterval(20 * 60)
         // Hours-old timers from a closed app would only confuse the other phone.
         for timer in due where !timer.isAlarm && timer.date.timeIntervalSinceNow > -120 && link.isPaired {
             Task { await link.send(.item(DeskItem(kind: .timer, title: timer.name == "timer" ? "Timer finished" : "\(timer.name.capitalized) timer finished", text: "", links: [], date: timer.date))) }
@@ -98,7 +106,26 @@ class AssistantViewModel: ObservableObject {
         if !isMuted && sheet == nil {
             Task { await resumeListeningAfterIgnoredSpeech() }
         }
-        chime.start()
+        ring()
+    }
+
+    /// Keeps going if the microphone or a call cuts it off. Gives up after twenty minutes, in case nobody is home.
+    private func ring() {
+        ringing?.cancel()
+        ringing = Task { [weak self] in
+            while !Task.isCancelled, let self, self.foreground, !self.finished.isEmpty {
+                guard self.ringsUntil > Date() else {
+                    self.chime.stop()
+                    // Or the desk would wait for “stop” all day, bright and deaf.
+                    self.missedAlarm = "I rang for 20 minutes and then stopped."
+                    self.finished = []
+                    self.error = self.missedAlarm
+                    return
+                }
+                self.chime.start()
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
     }
 
     func answerTimer(repeatTimer: Bool) async {
@@ -367,7 +394,8 @@ class AssistantViewModel: ObservableObject {
 
     /// Back from another app, a call or a locked screen.
     func visibility(_ phase: ScenePhase) {
-        timerVisibility(phase == .active)
+        // A system alert or Control Center on top must not silence an alarm.
+        timerVisibility(phase != .background)
         if phase == .active { speechRecognizer.isSuspended = false }
         guard !isMuted, sheet == nil, !isShutDown else { return }
         #if DEBUG
@@ -474,7 +502,7 @@ class AssistantViewModel: ObservableObject {
         }
 
         state = isSessionActive ? .listening : .wakeListening
-        error = nil
+        error = missedAlarm
         speechRecognizer.startListening()
     }
 
@@ -554,6 +582,7 @@ class AssistantViewModel: ObservableObject {
         endSession()
         expiry?.cancel()
         noticeTask?.cancel()
+        ringing?.cancel()
         chime.stop()
         speechSynthesizer.stop()
         speechRecognizer.stopListening()
@@ -617,7 +646,7 @@ class AssistantViewModel: ObservableObject {
     private func shouldAcceptBargeIn(_ text: String) -> Bool {
         guard let enabledAt = bargeInEnabledAt, Date() >= enabledAt else { return false }
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
-        let spoken = response.lowercased().split { !$0.isLetter && !$0.isNumber }
+        let spoken = Weather.Report.aloud(response).lowercased().split { !$0.isLetter && !$0.isNumber }
         guard !words.isEmpty, !spoken.contains(words) else { return false }
         return words.count >= 2 || text.count >= 6 || words == ["stop"]
     }
@@ -737,7 +766,9 @@ class AssistantViewModel: ObservableObject {
         let last = takeLastChange()
         if let correction = Correction(messageToSend) {
             switch correction {
-            case .undo:
+            case .undo, .wrong:
+                // Without a change to take back it is about the answer, and that is for the brain.
+                if last == nil, correction == .wrong { break }
                 let generation = turnGeneration
                 if let last { await last.undo() }
                 abilities.keepsakes.edit = nil
@@ -760,9 +791,7 @@ class AssistantViewModel: ObservableObject {
             let after = alarms.items
             let added = after.filter { alarm in !before.contains { $0.id == alarm.id } }, removed = before.filter { alarm in !after.contains { $0.id == alarm.id } }
             if !added.isEmpty || !removed.isEmpty {
-                var days = Set<Int>()
-                if case .set(_, _, let wanted, _) = command { days = wanted }
-                lastChange = LastChange(kind: .alarm(days)) { [weak self] in await self?.alarms.undo(added: added, removed: removed) }
+                lastChange = LastChange(kind: added.first.map { .alarm($0) } ?? .other) { [weak self] in await self?.alarms.undo(added: added, removed: removed) }
             }
             if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
@@ -794,7 +823,7 @@ class AssistantViewModel: ObservableObject {
     private func takeLastChange() -> LastChange? {
         defer { lastChange = nil; abilities.keepsakes.edit = nil }
         if let edit = abilities.keepsakes.edit, edit.date.timeIntervalSinceNow > -90 {
-            return LastChange(kind: edit.list.map { .list($0) } ?? .other) { [abilities] in abilities.keepsakes.undo(edit) }
+            return LastChange(kind: edit.off.isEmpty ? edit.list.map { .list($0) } ?? .other : .other) { [abilities] in abilities.keepsakes.undo(edit) }
         }
         return lastChange?.isFresh == true ? lastChange : nil
     }
@@ -1233,6 +1262,7 @@ class AssistantViewModel: ObservableObject {
     }
 
     private func activateSession() {
+        missedAlarm = nil
         dismissCancellation()
         isSessionActive = true
         didReactToWakeWord = true

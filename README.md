@@ -14,20 +14,22 @@ iPhone XS and plug it in. Or stand any iPhone on a stand.
 |---|---|
 | “Hey Mac, good morning” | Greets you with the weather and your day |
 | “Set a pasta timer for nine minutes” | Counts down on the face, several at once |
-| “Add milk and eggs to my shopping list” | Keeps your lists |
-| “Remind me to call Aino tomorrow at nine” | Asks first, then adds it to Reminders |
+| “No, fifteen” or “undo that” | Fixes what it just did |
+| “Wake me on weekdays at 6:30” | Rings while the app is open, and dims itself at night |
+| “Add milk and eggs to my shopping list” | Keeps your lists, and you tick them off on your phone in the shop |
+| “Remind me to take out the bins every Monday at eight” | Asks first, then adds it to Reminders |
 | “Remember that I'm allergic to nuts” | Remembers, until you delete it |
 | “Run the good night shortcut” | Runs any Apple Shortcut you made, lights and music included ([recipes](docs/SHORTCUTS.md)) |
 | “Find a quiet café near me” | Finds places, with directions for your phone |
 | “Compare these two keyboards” | Reads the web and tells you which and why |
 | “Send me that” | Puts the links on your everyday iPhone |
 
-Timers, lists, reminders, calendar, weather and shortcuts work without any key. For questions
+Timers, alarms, lists, reminders, calendar, weather and shortcuts work without any key. For questions
 you bring your own [Claude API key](https://platform.claude.com/settings/keys)
 and pay Anthropic directly. OpenAI (a nicer voice) and Tavily (web search) are optional.
 
 There is no account and no server of ours. Keys stay in the iPhone's Keychain,
-and it asks before it adds, sends or runs anything for you.
+and it asks before it touches your Reminders or runs a shortcut.
 [What goes where](docs/PRIVACY.md).
 
 ## Make one

@@ -34,7 +34,7 @@ struct AlarmNotifications: AlarmAlerts {
 
 #if DEBUG
 struct SilentAlarmAlerts: AlarmAlerts {
-    func set(_ alarm: WakeAlarm) async -> Bool { true }
+    func set(_ alarm: WakeAlarm) async -> Bool { !Launch.has("denied") }
     func remove(_ alarm: WakeAlarm) {}
 }
 #endif

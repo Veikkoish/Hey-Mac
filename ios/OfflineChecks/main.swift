@@ -256,11 +256,14 @@ for (text, expected) in [
     ("Remind me to call Aino every Friday", .remind("call Aino", WakeAlarm.next(9, 0, [6], after: noon), every: [6])),
     ("Remind me to stretch on weekdays at 3 pm", .remind("stretch", WakeAlarm.next(15, 0, Set(2...6), after: noon), every: Set(2...6))),
     ("Remind me to take my pills every day at nine", .remind("take my pills", WakeAlarm.next(9, 0, Set(1...7), after: noon), every: Set(1...7))),
+    ("Remind me to take my pills every Monday to Friday at 7", .remind("take my pills", WakeAlarm.next(7, 0, Set(2...6), after: noon), every: Set(2...6))),
+    ("Remind me to take the bins out every Sunday night at 8", .remind("take the bins out", WakeAlarm.next(20, 0, [1], after: noon), every: [1])),
     ("Remind me to stretch every afternoon at five", .remind("stretch", WakeAlarm.next(17, 0, Set(1...7), after: noon), every: Set(1...7)))
 ] { precondition(AbilityCommand(text, now: noon) == expected, "\(text) → \(String(describing: AbilityCommand(text, now: noon)))") }
 for text in ["What's the weather going to do to my tomatoes?", "Remember when we talked about pens?", "Forget it", "What time is it in Tokyo?",
              "Add two minutes to pasta", "Is my list too long for one trip?", "Forget my desk location", "Compare weather stations",
-             "Remind me to pay rent every month", "Remind me to call Mum every other Sunday", "Remind me every day in two weeks to run"] {
+             "Remind me to pay rent every month", "Remind me to call Mum every other Sunday", "Remind me every day in two weeks to run",
+             "Remind me to take pills every weekday except Friday at 8", "Remind me to do yoga every day at half seven"] {
     precondition(AbilityCommand(text, now: noon) == nil, text)
 }
 // What was said, what remains, and days, hour and minute from Thursday 24 December, 14:00. Nil goes to a brain.
@@ -411,11 +414,23 @@ for (text, want) in [
     ("Set an alarm for seven in the evening", "19:0 [] +300"), ("Wake me at half past six", "6:30 [] +990"), ("Wake me in 20 minutes", "14:20 [] +20"), ("Please set an alarm for 17:15", "17:15 [] +195"),
     ("Wake me up at 6:30 on weekdays", "6:30 [2, 3, 4, 5, 6] +990"), ("Wake me every day at 8", "8:0 [1, 2, 3, 4, 5, 6, 7] +1080"), ("Set an alarm for 9 on weekends", "9:0 [1, 7] +2580"),
     ("Wake me every Monday and Friday at 7", "7:0 [2, 6] +1020"), ("Set an alarm every weekday at seven", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me on Saturday at 9", "9:0 [] +2580"),
-    ("Wake me up tomorrow at noon", "12:0 [] +1320"), ("Set an alarm for tomorrow at 7", "7:0 [] +1020"), ("Wake me at quarter to eight", "7:45 [] +1065")
+    ("Wake me up tomorrow at noon", "12:0 [] +1320"), ("Set an alarm for tomorrow at 7", "7:0 [] +1020"), ("Wake me at quarter to eight", "7:45 [] +1065"),
+    ("Wake me at 7:00", "7:0 [] +1020"), ("Wake me at 7:15", "7:15 [] +1035"), ("Wake me tomorrow at 6:15", "6:15 [] +975"), ("Wake me every weekday at 6:20", "6:20 [2, 3, 4, 5, 6] +980"),
+    ("Set a 7 am alarm", "7:0 [] +1020"), ("Set a seven o'clock alarm", "7:0 [] +1020"), ("Set an alarm for ten minutes", "14:10 [] +10"), ("Wake me at 19:15", "19:15 [] +315"),
+    ("Wake me every Monday to Friday at 7", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me Monday through Friday at 7", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me Friday to Monday at 9", "9:0 [1, 2, 6, 7] +1140"),
+    ("Wake me tomorrow at 20 to 7", "6:40 [] +1000"), ("Wake me tomorrow at 15 past 6", "6:15 [] +975"), ("Set a work alarm for 7", "7:0 [] +1020"), ("Set an evening alarm for 7", "19:0 [] +300"),
+    ("Wake me at half past twelve", "12:30 [] +1350"), ("Wake me at 630", "6:30 [] +990"), ("Wake me every Sunday night at 11", "23:0 [1] +4860"),
+    ("Wake me at five", "5:0 [] +900"), ("Wake me at 3", "3:0 [] +780")
 ] { precondition(wake(text) == want, "\(text) → \(wake(text)), wanted \(want)") }
-precondition(AlarmCommand("Wake me up", now: noon) == .help && AlarmCommand("What alarms do I have?") == .list && AlarmCommand("Wake me next week", now: noon) == .help)
+precondition(AlarmCommand("Wake me up", now: noon) == .help && AlarmCommand("What alarms do I have?") == .list && AlarmCommand("Wake me next week", now: noon) == nil)
+for text in ["Create a story about a smoke alarm going off", "Make up a joke about an alarm clock", "Alarm clocks are annoying, why?", "Wake me up when September ends is by which band"] {
+    precondition(AlarmCommand(text, now: noon) == nil, text)
+}
+func rings(_ text: String, _ hours: Double) -> String { let now = noon.addingTimeInterval(hours * 3600); return wake(text, now) }
+precondition(rings("Wake me at 5:30", 9) == "5:30 [] +390" && rings("Wake me on weekdays at 5:30", 9).hasPrefix("5:30 [2, 3, 4, 5, 6]") && rings("Wake me tomorrow at seven", 10.5) == "7:0 [] +390")
+precondition(["Wake me tomorrow at 7 am", "Wake me tomorrow morning at 7", "Wake me at 7 tomorrow morning"].allSatisfy { rings($0, 10.5) == "7:0 [] +390" })
 precondition(AlarmCommand("Cancel my alarm") == .cancel(hour: nil, minute: nil, all: false) && AlarmCommand("Cancel all my alarms") == .cancel(hour: nil, minute: nil, all: true))
-precondition(AlarmCommand("Cancel the seven alarm", now: noon) == .cancel(hour: 7, minute: 0, all: false) && AlarmCommand("Turn off the 6:30 alarm", now: noon) == .cancel(hour: 6, minute: 30, all: false))
+precondition(AlarmCommand("Cancel the seven alarm", now: noon) == .cancel(hour: 7, minute: 0, all: false) && AlarmCommand("Turn off the 6:30 alarm", now: noon) == .cancel(hour: 6, minute: 30, all: false) && AlarmCommand("Cancel the 7 pm alarm", now: noon) == .cancel(hour: 19, minute: 0, all: false, exact: true))
 precondition(AlarmCommand("What wakes me up in the morning?") == nil && AlarmCommand("Tell me about fire alarms") == nil && AlarmCommand("Set a pasta timer for nine minutes") == nil)
 let shelfDefaults = UserDefaults(suiteName: "alarm-check")!
 shelfDefaults.removePersistentDomain(forName: "alarm-check")
@@ -451,11 +466,15 @@ shelfDefaults.removePersistentDomain(forName: "alarm-check")
 let nights = NightHours()
 precondition(nights.contains(late) && nights.contains(early) && !nights.contains(noon) && !NightHours(from: 60, to: 60).contains(early) && NightHours(from: 0, to: 300).contains(early))
 
-precondition(Correction("Undo that.") == .undo && Correction("no, undo it") == .undo && Correction("Scratch that") == .undo && Correction("No") == nil && Correction("Undoing knots") == nil)
+precondition(Correction("Undo that.") == .undo && Correction("no, undo it") == .undo && Correction("Scratch that") == .wrong && Correction("No, that's wrong") == .wrong && Correction("No") == nil && Correction("Undoing knots") == nil)
 precondition(Correction("No, fifteen minutes") == .replace("fifteen minutes", isExplicit: false) && Correction("I meant oat milk") == .replace("oat milk", isExplicit: true) && Correction("No, make it eleven") == .replace("eleven", isExplicit: true))
 let pasta = LastChange(kind: .timer("pasta")) {}
 precondition(pasta.corrected("fifteen minutes", isExplicit: false) == "set a pasta timer for fifteen minutes" && pasta.corrected("eleven", isExplicit: true) == "set a pasta timer for eleven minutes" && pasta.corrected("that's fine", isExplicit: false) == nil)
-precondition(LastChange(kind: .alarm(Set(2...6))) {}.corrected("eight", isExplicit: false) == "wake me on weekdays at eight" && LastChange(kind: .alarm([])) {}.corrected("i like it", isExplicit: false) == nil)
+precondition(LastChange(kind: .alarm(WakeAlarm(hour: 7, minute: 0, days: Set(2...6), next: Date()))) {}.corrected("eight", isExplicit: false) == "wake me on weekdays at eight")
+precondition(AbilityCommand("Remind me to write the daily report tomorrow at 9", now: noon) == nil, "Not a daily reminder")
+let evening = LastChange(kind: .alarm(WakeAlarm(hour: 17, minute: 0, days: [], next: Calendar.current.date(byAdding: .day, value: 1, to: Date())!))) {}
+precondition(evening.corrected("six", isExplicit: false) == "wake me tomorrow at six pm" && evening.corrected("i like it", isExplicit: false) == nil, "\(String(describing: evening.corrected("six", isExplicit: false))) \(String(describing: evening.corrected("i like it", isExplicit: false)))")
+precondition(["stop the alarm", "Turn off the alarm.", "turn it off", "stop it", "stop", "stop alarm", "okay stop", "stop stop", "alarm off", "that's enough", "I'm awake now", "stop ringing"].allSatisfy { AlarmAction($0) == .dismiss } && AlarmAction("turn left") == nil && AlarmAction("snooze please") == .restart)
 precondition(LastChange(kind: .list("shopping")) {}.corrected("oat milk", isExplicit: true) == "add oat milk to my shopping list" && LastChange(kind: .list("shopping")) {}.corrected("thanks", isExplicit: false) == nil)
 let pantry = Keepsakes(folder: nil)
 _ = pantry.add(["rice", "milk"], to: "shopping")

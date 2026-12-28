@@ -33,7 +33,7 @@ final class StoreScreenshots: AppFlow {
         tap("rye bread")
         settle("3 lists")
         app.terminate()
-        launch("fresh,companion")
+        launch("fresh,companion,store")
         for (question, answer) in [("Remember that I'm allergic to nuts", "allergic to nuts."), ("What's the weather in Helsinki?", "Helsinki: snow"), ("What can I cook with eggs and spinach?", "Shakshuka")] {
             tap(item("composer"))
             item("composer").typeText(question)

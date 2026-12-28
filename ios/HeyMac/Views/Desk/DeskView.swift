@@ -144,7 +144,7 @@ struct DeskView: View {
         #endif
         .persistentSystemOverlays(.hidden)
         .background {
-            Image("G4Background")
+            Image(decorative: "G4Background")
                 .resizable()
                 .scaledToFill()
                 .ignoresSafeArea()
@@ -170,7 +170,7 @@ struct DeskView: View {
     private var careState: CareState {
         let isCalm = assistant.expression == .smile && !assistant.isSessionActive
             && (assistant.state == .idle || assistant.state == .wakeListening)
-        let isClear = assistant.sheet == nil && assistant.finished.isEmpty && assistant.approval == nil && assistant.error == nil && !showsControls && chosenTimer == nil
+        let isClear = assistant.sheet == nil && assistant.finished.isEmpty && assistant.approval == nil && (assistant.error == nil || assistant.error == assistant.missedAlarm) && !showsControls && chosenTimer == nil
         return CareState(resting: isCalm && isClear, visible: scenePhase == .active, hours: settings.nightHours)
     }
 
@@ -215,12 +215,12 @@ struct DeskView: View {
     private func sheet(_ size: CGSize) -> some View {
         let shell = settings.layout == .shell
         return ZStack {
-            Image("G4Background").resizable().scaledToFill().frame(width: size.width, height: size.height).clipped().overlay(.black.opacity(0.3))
+            Image(decorative: "G4Background").resizable().scaledToFill().frame(width: size.width, height: size.height).clipped().overlay(.black.opacity(0.3))
             Group {
                 if assistant.sheet == .pairing {
                     DeskPairing(cancel: close, done: close).foregroundStyle(.white)
                 } else {
-                    DeskSettings(start: assistant.sheet == .claude ? .claude : nil, close: close)
+                    DeskSettings(start: assistant.sheet == .claude ? .claude : nil, assistant: assistant, close: close)
                         .clipShape(.rect(cornerRadius: shell ? 18 : 24)).environment(\.colorScheme, .light)
                 }
             }
@@ -309,7 +309,7 @@ struct DeskView: View {
 
     private var faceView: some View {
         let resting = !assistant.isSessionActive && (assistant.state == .idle || assistant.state == .wakeListening)
-        return ExpressiveFace(mouth: assistant.speechSynthesizer.mouth, pose: pose, idleAmount: resting && assistant.expression == .smile ? 1 : 0)
+        return ExpressiveFace(mouth: assistant.speechSynthesizer.mouth, pose: pose, idleAmount: resting && assistant.expression == .smile && !care.isHot ? 1 : 0)
             .animation(reduceMotion ? nil : .easeInOut(duration: assistant.expression == .wink ? 0.18 : 0.5), value: assistant.expression)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.5), value: resting)
     }

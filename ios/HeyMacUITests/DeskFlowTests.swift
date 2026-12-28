@@ -258,6 +258,29 @@ final class DeskFlowTests: AppFlow {
         XCTAssertTrue(item("dismissTimer").waitForNonExistence(timeout: 5))
     }
 
+    func testAlarmList() {
+        launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, wake me on weekdays at 6:15|Open settings"])
+        tap(item("advance"))
+        see(text("Alarm set on weekdays at 6:15"))
+        let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+        _ = XCTWaiter.wait(for: [listening], timeout: 30)
+        item("advance").tap()
+        find(item("row-Alarms"))
+        item("row-Alarms").tap()
+        see(text("on weekdays"))
+        checkOpening("Desk alarms", scrolls: true)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Delete the 6:15'")).firstMatch.tap()
+        see(text("No alarms."))
+    }
+
+    /// Without notifications an alarm still rings in the open app, and the desk says that's all it can do.
+    func testAlarmWithoutNotifications() {
+        launch("fresh,desk,denied", ["HEYMAC_SAY": "Hey Mac, wake me on weekdays at 6:15"])
+        tap(item("advance"))
+        see(text("It rings only while I'm open. Notifications are off."))
+        shot("Desk alarm without notifications")
+    }
+
     /// At night the face goes dim, and wakes up when someone touches it.
     func testNight() {
         launch("fresh,desk,night", ["HEYMAC_SAY": "Hey Mac, what time is it?"])

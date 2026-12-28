@@ -3,6 +3,8 @@ import Foundation
 /// “Undo that” and “no, fifteen minutes”. Only ever about the latest change.
 nonisolated enum Correction: Equatable {
     case undo
+    /// “That's wrong.” About the latest change if there is one, else about the answer.
+    case wrong
     /// What it should have been. `isExplicit` when the words can only mean a correction.
     case replace(String, isExplicit: Bool)
 
@@ -12,8 +14,10 @@ nonisolated enum Correction: Equatable {
             guard let range = words.range(of: "^(?:\(pattern))[, ]+", options: .regularExpression), range.upperBound < words.endIndex else { return nil }
             return String(words[range.upperBound...])
         }
-        if words.range(of: "^(?:no,? |oops,? |wait,? )?(?:please )?(?:undo(?: (?:that|it|this))?|take (?:that|it) back|scratch that|cancel that|that was wrong|that's wrong)$", options: .regularExpression) != nil {
+        if words.range(of: "^(?:no,? |oops,? |wait,? )?(?:please )?undo(?: (?:that|it|this))?$", options: .regularExpression) != nil {
             self = .undo
+        } else if words.range(of: "^(?:no,? |oops,? |wait,? )?(?:please )?(?:take (?:that|it) back|scratch that|cancel that|that was wrong|that's wrong)$", options: .regularExpression) != nil {
+            self = .wrong
         } else if let what = rest("(?:no|oops|wait|sorry)?[, ]*(?:i (?:meant|said)|make (?:it|that)|change (?:it|that) to)") {
             self = .replace(what, isExplicit: true)
         } else if let what = rest("no|oops|wait|actually") {
@@ -25,7 +29,7 @@ nonisolated enum Correction: Equatable {
 /// The latest thing done on this iPhone, and how to take it back.
 @MainActor
 struct LastChange {
-    enum Kind { case timer(String), alarm(Set<Int>), list(String), other }
+    enum Kind { case timer(String), alarm(WakeAlarm), list(String), other }
     let kind: Kind
     var date = Date()
     let undo: () async -> Void
@@ -40,12 +44,19 @@ struct LastChange {
                 if case .start(name, _)? = TimerCommand(text) { return text }
             }
             return nil
-        case .alarm(let days):
-            let alarm = WakeAlarm(hour: 0, minute: 0, days: days, next: Date())
-            let text = "wake me \(days.isEmpty ? "" : alarm.spokenDays + " ")" + (words.hasPrefix("at ") || words.hasPrefix("in ") || words.hasPrefix("tomorrow") ? words : "at " + words)
-            if case .set? = AlarmCommand(text) { return text }
-            return nil
-        case .list(let name): return isExplicit ? "add \(words) to my \(name) list" : nil
+        case .alarm(let alarm):
+            // The day and the half of the day stay unless the new words name them.
+            var day = alarm.days.isEmpty ? "" : alarm.spokenDays + " "
+            let calendar = Calendar.current
+            if alarm.days.isEmpty, !calendar.isDateInToday(alarm.next) {
+                day = calendar.isDateInTomorrow(alarm.next) ? "tomorrow " : SpokenDays.names[calendar.component(.weekday, from: alarm.next) - 1] + " "
+            }
+            // “Friday at eight” brings its own day.
+            if SpokenDays.names.contains(where: words.contains) || words.contains("week") || words.contains("every") { day = "" }
+            let time = words.hasPrefix("at ") ? words : "at " + words
+            let tries = (day.isEmpty && alarm.next > Date() && words.contains("day") ? ["wake me \(words)", "wake me on \(words)"] : []) + (alarm.hour >= 13 ? ["wake me \(day)\(time) pm"] : []) + ["wake me \(day)\(time)", "wake me \(time)", "wake me \(words)"]
+            return tries.first { if case .set? = AlarmCommand($0) { true } else { false } }
+        case .list(let name): return isExplicit && SpokenTime.number(words) == nil && !["thanks", "thank you", "stop", "no", "yes"].contains(words) ? "add \(words) to my \(name) list" : nil
         case .other: return nil
         }
     }

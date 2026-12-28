@@ -48,12 +48,13 @@ final class Keepsakes {
     }
 
     /// Deletes everything on this iPhone and tells nobody.
-    func clear() { lists.erase(); memories.erase(); changes.erase() }
+    func clear() { lists.erase(); memories.erase(); changes.erase(); edit = nil }
 
     /// The user empties it all. Shared lists go on both phones, or they would come back.
     func forgetEverything() {
         memories.erase()
         store([])
+        edit = nil // Gone means gone.
     }
 
     // MARK: - Lists on two phones
@@ -83,8 +84,9 @@ final class Keepsakes {
     }
 
     private func note(_ made: [ListChange]) {
-        let ids = Set(made.map(\.id)), monthAgo = Date().addingTimeInterval(-30 * 86400)
-        changes.items = changes.items.filter { !ids.contains($0.id) && ($0.isOn || $0.date > monthAgo) } + made
+        // Longer than a pairing lasts, or an old phone would bring things back.
+        let ids = Set(made.map(\.id)), longAgo = Date().addingTimeInterval(-120 * 86400)
+        changes.items = changes.items.filter { !ids.contains($0.id) && ($0.isOn || $0.date > longAgo) } + made
     }
 
     /// Everything the other phone needs to catch up.
@@ -101,8 +103,8 @@ final class Keepsakes {
         for raw in theirs.prefix(500) {
             let name = String(AbilityCommand.listName(raw.list).prefix(40)), item = String(raw.item.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
             guard !item.isEmpty else { continue }
-            // A clock far ahead must not win forever.
-            let one = ListChange(list: name, item: item, isOn: raw.isOn, date: min(raw.date, Date().addingTimeInterval(300)))
+            // Dated as they come. A change made here is always later than what it changes.
+            let one = ListChange(list: name, item: item, isOn: raw.isOn, date: min(raw.date, .distantFuture))
             if let mine = known[one.id], mine.date > one.date || (mine.date == one.date && (mine.isOn == one.isOn || !mine.isOn)) { continue }
             let index = new.firstIndex { Self.same($0.name, name) }
             if one.isOn {

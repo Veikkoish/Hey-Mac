@@ -4,10 +4,13 @@ enum AlarmAction {
     case dismiss, restart
 
     init?(_ phrase: String) {
-        switch phrase.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines)) {
-        case "dismiss", "cancel", "okay", "ok", "thanks", "thank you", "stop": self = .dismiss
-        case "i'm up", "i’m up", "i'm awake", "i’m awake", "good morning": self = .dismiss
-        case "snooze", "five more minutes", "ten more minutes", "later": self = .restart
+        let words = phrase.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        if words.range(of: "^(?:(?:please|okay|ok|hey|yes|alright)[, ]+)*(?:(?:stop|turn off|shut off|cancel|dismiss|silence)(?:[, ]+stop)*(?: (?:it|that|ringing|(?:(?:the|my) )?(?:alarm|timer|noise)))?|turn (?:it|that|(?:the|my) (?:alarm|timer|noise)) off|(?:alarm|timer) off|that's enough|i'm (?:up|awake))(?: now)?(?: please)?$", options: .regularExpression) != nil { self = .dismiss; return }
+        if words.range(of: "^(?:please )?snooze\\b", options: .regularExpression) != nil { self = .restart; return }
+        switch words {
+        case "okay", "ok", "thanks", "thank you", "shut up", "enough", "be quiet", "quiet": self = .dismiss
+        case "good morning": self = .dismiss
+        case "five more minutes", "ten more minutes", "later": self = .restart
         case "repeat", "repeat timer": self = .restart
         default: return nil
         }

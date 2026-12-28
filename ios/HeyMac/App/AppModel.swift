@@ -98,19 +98,27 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private var sharing: AnyCancellable?
+    private var sharing: Set<AnyCancellable> = []
+    private var lastShared = Date.distantPast
 
-    /// Lists are the same on both phones. Each sends what it has when they pair or the app starts, then every change.
+    /// Lists are the same on both phones. Each sends what it has when they connect, then every change.
     private func shareLists() {
         keepsakes.changed = { [weak self] in self?.send($0) }
-        sharing = link.$peer.map { $0 != nil }.removeDuplicates().sink { [weak self] isPaired in
-            guard isPaired else { return }
-            Task { @MainActor in
-                guard let self else { return }
-                self.send(self.keepsakes.snapshot)
-                if self.settings.role == .desk { _ = await self.link.send(.expires(AppExpiry.date)) }
-            }
-        }
+        link.$peer.removeDuplicates().sink { [weak self] peer in
+            if peer != nil { Task { @MainActor in self?.catchUp() } }
+        }.store(in: &sharing)
+        // The other phone may have been away for weeks or have been updated since.
+        link.$peerOnline.removeDuplicates().sink { [weak self] isOnline in
+            guard isOnline else { return }
+            Task { @MainActor in if let self, self.lastShared.timeIntervalSinceNow < -600 { self.catchUp() } }
+        }.store(in: &sharing)
+    }
+
+    private func catchUp() {
+        guard link.isPaired else { return }
+        lastShared = Date()
+        send(keepsakes.snapshot)
+        if settings.role == .desk { Task { _ = await link.send(.expires(AppExpiry.date)) } }
     }
 
     private func send(_ changes: [ListChange]) {
@@ -198,6 +206,9 @@ final class AppModel: ObservableObject {
         link.endedBy = nil
         link.name = role == .desk ? settings.deskName : UIDevice.current.name
         abilities.pending = nil
+        // They would ring on a phone that can't show or cancel them.
+        NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
+        Alarms(defaults: settings.defaults, alerts: AlarmNotifications()).clear()
         keyAnswer = nil
         offer = nil
         settings.isSetUp = false

@@ -124,7 +124,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
                 await self?.speakWithOpenAI(text, generation: generation, timer: timer)
             }
         } else {
-            speakLocally(text, volume: timer ? 1 : volume)
+            speakLocally(text, volume: volume)
         }
     }
 
@@ -165,7 +165,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
             let player = try AVAudioPlayer(data: data)
             player.delegate = self
-            player.volume = timer ? 1 : volume
+            player.volume = volume
             player.isMeteringEnabled = true
             player.prepareToPlay()
             audioPlayer = player
@@ -190,7 +190,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
             }
             lastError = offline ? nil : message
             voiceDescription = "Local fallback · \(localVoiceDescription)"
-            speakLocally(text, volume: timer ? 1 : volume)
+            speakLocally(text, volume: volume)
         }
     }
 
@@ -243,7 +243,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
     // MARK: - Local AVSpeech
 
-    /// Softer at night. Alarms and timers never are.
+    /// Softer at night. The chime of alarms and timers never is.
     private var volume: Float { settings.nightHours?.contains(Date()) == true ? 0.45 : 1 }
 
     private func speakLocally(_ text: String, volume: Float) {

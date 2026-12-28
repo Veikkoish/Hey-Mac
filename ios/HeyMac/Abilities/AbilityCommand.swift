@@ -49,9 +49,9 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
             let days = SpokenDays.take(from: &rest, strict: true)
             // “Every other week” or “every month” takes a brain.
             guard rest.range(of: #"(?i)\b(?:every|each|weekly|monthly|yearly)\b"#, options: .regularExpression) == nil,
-                  days.isEmpty || rest.range(of: #"(?i)\bin .+ (?:min|minute|hour|day|week)s?\b"#, options: .regularExpression) == nil else { return nil }
+                  days.isEmpty || rest.range(of: #"(?i)\bin .+ (?:min|minute|hour|day|week)s?\b|\b(?:except|starting|until|half|twice|but not)\b|\b(?:to|through) $"#, options: .regularExpression) == nil else { return nil }
             // A bare “nine” that repeats is nine in the morning and “five” is in the afternoon, whenever it is said.
-            let start = days.isEmpty ? now : Calendar.current.startOfDay(for: now).addingTimeInterval(7 * 3600 - 60)
+            let start = days.isEmpty ? now : Calendar.current.date(bySettingHour: 6, minute: 59, second: 0, of: now) ?? now
             guard let (what, when) = SpokenTime.split(rest.trimmingCharacters(in: .whitespaces), now: start) else { return nil }
             guard !days.isEmpty else { self = .remind(what, when); return }
             // Without a time, nine in the morning. The question on screen says so.

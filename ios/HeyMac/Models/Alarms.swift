@@ -29,7 +29,7 @@ nonisolated struct WakeAlarm: Codable, Identifiable, Equatable, Sendable {
 
 nonisolated enum AlarmCommand: Equatable {
     /// `days` is empty for an alarm that rings once, at `date`.
-    case set(hour: Int, minute: Int, days: Set<Int>, date: Date), list, cancel(hour: Int?, minute: Int?, all: Bool), help
+    case set(hour: Int, minute: Int, days: Set<Int>, date: Date), list, cancel(hour: Int?, minute: Int?, all: Bool, exact: Bool = false), help
 
     init?(_ text: String, now: Date = Date(), calendar: Calendar = .current) {
         let words = text.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
@@ -46,36 +46,51 @@ nonisolated enum AlarmCommand: Equatable {
             let spoken = [p[0], p[2]].first { !$0.isEmpty } ?? ""
             if spoken.isEmpty { self = .cancel(hour: nil, minute: nil, all: p[1] == "alarms"); return }
             guard let time = Self.time("at " + spoken, now, calendar) else { return nil }
-            self = .cancel(hour: time.hour, minute: time.minute, all: false)
-        } else if let p = match("(?:wake me(?: up)?|(?:set|make|create)(?: me)? (?:an? |the |my )?(?:.+? )?alarm|alarm)(?: (.+))?") {
-            guard !p[0].isEmpty else { self = .help; return }
-            guard var time = Self.time(p[0], now, calendar) else { self = .help; return }
+            self = .cancel(hour: time.hour, minute: time.minute, all: false, exact: time.isClear)
+        } else if let p = match("(?:wake me(?: up)?|(?:set|make|create)(?: me)? (?:an? |the |my |another )?(?:(.+?) )?alarm(?: clock)?|alarm)(?: (.+))?") {
+            var said = [p[0], p[1]].filter { !$0.isEmpty }.joined(separator: " ")
+            if ["morning", "afternoon", "evening", "night"].contains(p[0]) { said = p[1] + (p[0] == "night" ? " at night" : " in the " + p[0]) }
+            guard !said.isEmpty else { self = .help; return }
+            // Anything else about alarms is a question for a brain.
+            // “A work alarm for seven” is still about seven.
+            let isLabel = p[0].range(of: "\\d|afternoon|evening|night", options: .regularExpression) == nil && !p[1].isEmpty
+            guard var time = Self.time(said, now, calendar) ?? (isLabel ? Self.time(p[1], now, calendar) : nil) else { return nil }
             if !time.days.isEmpty { time.date = WakeAlarm.next(time.hour, time.minute, time.days, after: now, calendar) ?? time.date }
             self = .set(hour: time.hour, minute: time.minute, days: time.days, date: time.date)
         } else { return nil }
     }
 
-    private static func time(_ raw: String, _ now: Date, _ calendar: Calendar) -> (hour: Int, minute: Int, days: Set<Int>, date: Date)? {
+    private static func time(_ raw: String, _ now: Date, _ calendar: Calendar) -> (hour: Int, minute: Int, days: Set<Int>, date: Date, isClear: Bool)? {
         var rest = " " + raw + " "
         let days = SpokenDays.take(from: &rest), day = SpokenDays.names.joined(separator: "|")
-        rest = rest.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "^(?:for|to) (?!noon)", with: "at ", options: .regularExpression)
+        rest = rest.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "^for (?=.+ (?:min|minute|hour)s?$)", with: "in ", options: .regularExpression)
+            .replacingOccurrences(of: "^(?:for|to) (?!noon)", with: "at ", options: .regularExpression)
             .replacingOccurrences(of: " for (?=\\d|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)", with: " at ", options: .regularExpression)
             .replacingOccurrences(of: "\\bat (?=today|tomorrow|tonight|\(day))", with: "", options: .regularExpression)
         if rest.range(of: "^(?:\\d|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight)", options: .regularExpression) != nil { rest = "at " + rest }
         // “Tomorrow seven thirty”
         rest = rest.replacingOccurrences(of: "^(today|tomorrow|tonight) (?=\\d)", with: "$1 at ", options: .regularExpression)
-        guard let (left, when) = SpokenTime.split("alarm " + rest, now: now, calendar: calendar), left == "alarm", var date = when else { return nil }
         let relative = rest.hasPrefix("in ") && !rest.hasPrefix("in the ")
-        guard relative || rest.range(of: "\\b(?:at|by|noon|midnight)\\b|\\d", options: .regularExpression) != nil else { return nil }
-        let hour = calendar.component(.hour, from: date)
-        // Alarms are for mornings: a bare “seven” is seven in the morning.
-        let isClear = relative || rest.range(of: "\\b[ap]\\.?m\\b|morning|afternoon|evening|night|noon|\\b(?:0\\d|1[3-9]|2[0-3])(?::\\d\\d)?\\b", options: .regularExpression) != nil
-        if !isClear, (16...23).contains(hour) {
-            guard let morning = calendar.date(bySettingHour: hour - 12, minute: calendar.component(.minute, from: date), second: 0, of: date) else { return nil }
-            date = morning > now ? morning : calendar.date(byAdding: .day, value: 1, to: morning) ?? date
+        guard relative || rest.range(of: "\\b(?:at|by|noon|midnight)\\b|\\d", options: .regularExpression) != nil, !(relative && !days.isEmpty) else { return nil }
+        // “630”
+        rest = rest.replacingOccurrences(of: "\\b(at|by) (\\d{1,2})([0-5]\\d)\\b(?![:.])", with: "$1 $2:$3", options: .regularExpression)
+        // On certain days only the time matters, not whether today's has passed.
+        let from = days.isEmpty ? now : calendar.date(bySettingHour: 6, minute: 59, second: 0, of: now) ?? now
+        func read(_ text: String) -> Date? {
+            guard let (left, when) = SpokenTime.split("alarm " + text, now: from, calendar: calendar), left == "alarm" else { return nil }
+            return when
         }
-        guard !(relative && !days.isEmpty) else { return nil }
-        return (calendar.component(.hour, from: date), calendar.component(.minute, from: date), days, date)
+        // Alarms are for mornings: a bare “seven” is seven in the morning, and “twelve” isn't.
+        let isClear = relative || rest.range(of: "\\b[ap]\\.?m\\b|morning|afternoon|evening|night|noon|\\b(?:at|by) (?:0\\d|1[2-9]|2[0-3]|twelve)\\b(?! (?:past|to)\\b)|past (?:12|twelve)\\b|to (?:1|one)\\b", options: .regularExpression) != nil
+        var date: Date?
+        // Said after midnight, tomorrow morning is the one that comes next.
+        let isLate = calendar.component(.hour, from: now) < 4
+        let today = rest.replacingOccurrences(of: "tomorrow morning", with: "today in the morning").replacingOccurrences(of: "tomorrow", with: "today")
+        if !isClear {
+            date = read((isLate ? today : rest) + " in the morning")
+        } else if isLate, today != rest, rest.range(of: "\\ba\\.?m\\b|morning", options: .regularExpression) != nil { date = read(today) }
+        guard let date = date ?? read(rest) else { return nil }
+        return (calendar.component(.hour, from: date), calendar.component(.minute, from: date), days, date, isClear)
     }
 }
 
@@ -149,6 +164,11 @@ final class Alarms {
         }
     }
 
+    func delete(_ alarm: WakeAlarm) {
+        alerts.remove(alarm)
+        items.removeAll { $0.id == alarm.id }
+    }
+
     func snooze(now: Date = Date()) async {
         let date = now.addingTimeInterval(9 * 60), calendar = Calendar.current
         let alarm = WakeAlarm(hour: calendar.component(.hour, from: date), minute: calendar.component(.minute, from: date), days: [], next: date)
@@ -163,10 +183,10 @@ final class Alarms {
             guard !items.isEmpty else { return "No alarms set." }
             let said = items.sorted { $0.next < $1.next }.prefix(4).map { Self.describe($0, now) }
             return (items.count == 1 ? "One alarm: " : "\(items.count) alarms: ") + said.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + "."
-        case .cancel(let hour, let minute, let all):
+        case .cancel(let hour, let minute, let all, let isExact):
             guard !items.isEmpty else { return "No alarms set." }
             // “My seven alarm” could be 7 or 19, and “seven” also finds 7:30 if it's the only one.
-            let same = hour.map { hour in items.filter { $0.hour % 12 == hour % 12 } } ?? items
+            let same = hour.map { hour in items.filter { isExact ? $0.hour == hour : $0.hour % 12 == hour % 12 } } ?? items
             let exact = same.filter { minute == nil || $0.minute == minute }
             let found = exact.isEmpty ? same : exact
             guard !found.isEmpty else { return "No alarm at that time." }
