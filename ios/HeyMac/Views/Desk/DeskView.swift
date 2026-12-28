@@ -111,6 +111,7 @@ struct DeskView: View {
                         .accessibilityIdentifier("advance")
                         .accessibilityValue(assistant.uiTestProgress)
                         .padding(.trailing, settings.layout == .stand ? 130 : 0)
+                        .tint(Launch.has("store") ? .clear : nil)
                 }
                 #endif
             }

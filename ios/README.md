@@ -136,6 +136,7 @@ None of these use keys, live services or a microphone.
 | `DESTINATION='platform=iOS Simulator,name=<an iPhone 17 simulator>' TEST_VIDEO=off ./test.sh -only-testing:HeyMacUITests/CompanionTests` | UI of the everyday iPhone |
 | `./test-pair.sh` | Two simulators, no server: pair, send, away for a while, unpair |
 | `MODE=relay ./test-pair.sh` | The same through a local relay, with a mock push and an outage |
+| `./store-screenshots.sh` | Takes the App Store pictures in a simulator it creates and deletes |
 | `./check-release.sh` | A Release build has no keys or test code |
 
 ## Offline UI regression tests
