@@ -11,6 +11,7 @@ struct CompanionView: View {
                 .badge(app.inbox.items.filter { !$0.isRead }.count)
             Tab("Lists", systemImage: "checklist", value: AppModel.Tab.lists) { ListsView(keepsakes: app.keepsakes) }
             Tab("Settings", systemImage: "gearshape", value: AppModel.Tab.settings) { CompanionSettings() }
+                .badge(AppExpiry.isSoon(AppExpiry.date) ? Text("!") : nil)
         }
         .onReceive(app.inbox.objectWillChange) { app.objectWillChange.send() }
     }

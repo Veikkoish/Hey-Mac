@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     @Published var wrongRoleLink = false
     @Published var badLink = false
     @Published var pushFailed = false
+    /// When the desk app stops opening. The desk says so itself.
+    @Published private(set) var deskExpires: Date? { didSet { settings.defaults.set(deskExpires, forKey: "deskExpires") } }
     @Published private(set) var notifications = UNAuthorizationStatus.notDetermined
     /// What the companion answered about sharing its Claude key.
     enum KeyAnswer { case waiting, received, missing, declined }
@@ -67,6 +69,7 @@ final class AppModel: ObservableObject {
         #endif
         link = PeerLink(vault: settings.vault, name: settings.role == .desk ? settings.deskName : UIDevice.current.name)
         link.received = { [weak self] in self?.receive($0) ?? false }
+        deskExpires = settings.defaults.object(forKey: "deskExpires") as? Date
         returnKeyAfterPairing()
         shareLists()
         #if DEBUG
@@ -88,7 +91,9 @@ final class AppModel: ObservableObject {
 
     private func returnKeyAfterPairing() {
         pairing = link.$peer.removeDuplicates().sink { [weak self] peer in
-            guard let self, peer == nil, settings.defaults.bool(forKey: Self.borrowed) else { return }
+            guard let self, peer == nil else { return }
+            if deskExpires != nil { deskExpires = nil }
+            guard settings.defaults.bool(forKey: Self.borrowed) else { return }
             settings.setKey(.claude, nil)
         }
     }
@@ -100,7 +105,11 @@ final class AppModel: ObservableObject {
         keepsakes.changed = { [weak self] in self?.send($0) }
         sharing = link.$peer.map { $0 != nil }.removeDuplicates().sink { [weak self] isPaired in
             guard isPaired else { return }
-            Task { @MainActor in if let self { self.send(self.keepsakes.snapshot) } }
+            Task { @MainActor in
+                guard let self else { return }
+                self.send(self.keepsakes.snapshot)
+                if self.settings.role == .desk { _ = await self.link.send(.expires(AppExpiry.date)) }
+            }
         }
     }
 
@@ -133,6 +142,7 @@ final class AppModel: ObservableObject {
         case .noKey(let declined):
             guard settings.role == .desk else { return true }
             keyAnswer = declined ? .declined : .missing
+        case .expires(let date): if settings.role == .companion { deskExpires = date }
         case .lists(let changes): return keepsakes.merge(changes)
         }
         return true

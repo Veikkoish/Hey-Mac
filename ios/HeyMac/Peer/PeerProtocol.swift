@@ -16,6 +16,8 @@ nonisolated enum PeerMessage: Codable, Sendable, Equatable {
     case noKey(declined: Bool)
     /// Things added to or taken off the shared lists.
     case lists([ListChange])
+    /// When the desk app stops opening, if it was installed with a free account.
+    case expires(Date?)
 
     /// The only thing about a message the relay learns besides its size.
     var notice: String? {

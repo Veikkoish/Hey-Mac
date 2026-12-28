@@ -111,7 +111,7 @@ final class ServiceFlowTests: XCTestCase {
     func testCapabilityOverview() {
         launch("capabilities")
         expectValue("face", "Speaking...")
-        XCTAssertTrue(item("response").label.contains("timers and find places"))
+        XCTAssertTrue(item("response").label.contains("I do timers, alarms, weather"))
     }
 
     func testStageDirectionsNeverAppear() {

@@ -145,6 +145,21 @@ final class Alarms {
         }
     }
 
+    /// Takes one change back. Alarms it didn't touch stay as they are, even if they rang meanwhile.
+    func undo(added: [WakeAlarm], removed: [WakeAlarm], now: Date = Date()) async {
+        let gone = items.filter { alarm in added.contains { $0.id == alarm.id } }
+        gone.forEach(alerts.remove)
+        items.removeAll { alarm in gone.contains { $0.id == alarm.id } }
+        for var alarm in removed where !items.contains(where: { $0.id == alarm.id }) {
+            if alarm.next <= now {
+                guard !alarm.days.isEmpty, let next = WakeAlarm.next(alarm.hour, alarm.minute, alarm.days, after: now) else { continue }
+                alarm.next = next
+            }
+            items.append(alarm)
+            _ = await alerts.set(alarm)
+        }
+    }
+
     func snooze(now: Date = Date()) async {
         let date = now.addingTimeInterval(9 * 60), calendar = Calendar.current
         let alarm = WakeAlarm(hour: calendar.component(.hour, from: date), minute: calendar.component(.minute, from: date), days: [], next: date)

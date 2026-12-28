@@ -123,7 +123,7 @@ for web in [true, false] {
     for delivery in [true, false] {
         let capabilities = AssistantCapabilities(webSearch: web, delivery: delivery, reasoning: true)
         let overview = capabilities.answer("What are you able to do?")!
-        precondition(overview.contains("timers") && overview.contains("compare products") == web)
+        precondition(overview.contains("timers") && overview.contains("Things to say") == delivery && overview.count < 160)
         precondition(capabilities.answer("Can you send links to my phone?")!.hasPrefix("Yes") == delivery)
         precondition(capabilities.answer("Can you search the web?")!.hasPrefix("Yes") == web)
     }
@@ -426,6 +426,40 @@ precondition(alarms.next == noon.addingTimeInterval(540))
 let which = await alarms.apply(.cancel(hour: nil, minute: nil, all: false), now: noon)
 let gone = await alarms.apply(.cancel(hour: nil, minute: nil, all: true), now: noon)
 precondition(which.hasPrefix("Which one") && gone == "Canceled all 2 alarms." && alarms.items.isEmpty)
+// Undo keeps what rang in the meantime.
+_ = await alarms.apply(AlarmCommand("Wake me on weekdays at 6:30", now: noon)!, now: noon)
+let regular = alarms.items
+_ = await alarms.apply(AlarmCommand("Wake me at seven", now: noon)!, now: noon)
+let extra = alarms.items.filter { $0.id != regular[0].id }
+let half = noon.addingTimeInterval(16.5 * 3600 + 5)
+_ = alarms.collectDue(now: half)
+await alarms.undo(added: extra, removed: [], now: half)
+precondition(alarms.items.map(\.id) == regular.map(\.id) && alarms.next! > half)
+_ = await alarms.apply(.cancel(hour: nil, minute: nil, all: true), now: half)
+await alarms.undo(added: [], removed: regular, now: half)
+precondition(alarms.items.map(\.id) == regular.map(\.id) && alarms.next! > half)
 shelfDefaults.removePersistentDomain(forName: "alarm-check")
 let nights = NightHours()
 precondition(nights.contains(late) && nights.contains(early) && !nights.contains(noon) && !NightHours(from: 60, to: 60).contains(early) && NightHours(from: 0, to: 300).contains(early))
+
+precondition(Correction("Undo that.") == .undo && Correction("no, undo it") == .undo && Correction("Scratch that") == .undo && Correction("No") == nil && Correction("Undoing knots") == nil)
+precondition(Correction("No, fifteen minutes") == .replace("fifteen minutes", isExplicit: false) && Correction("I meant oat milk") == .replace("oat milk", isExplicit: true) && Correction("No, make it eleven") == .replace("eleven", isExplicit: true))
+let pasta = LastChange(kind: .timer("pasta")) {}
+precondition(pasta.corrected("fifteen minutes", isExplicit: false) == "set a pasta timer for fifteen minutes" && pasta.corrected("eleven", isExplicit: true) == "set a pasta timer for eleven minutes" && pasta.corrected("that's fine", isExplicit: false) == nil)
+precondition(LastChange(kind: .alarm(Set(2...6))) {}.corrected("eight", isExplicit: false) == "wake me on weekdays at eight" && LastChange(kind: .alarm([])) {}.corrected("i like it", isExplicit: false) == nil)
+precondition(LastChange(kind: .list("shopping")) {}.corrected("oat milk", isExplicit: true) == "add oat milk to my shopping list" && LastChange(kind: .list("shopping")) {}.corrected("thanks", isExplicit: false) == nil)
+let pantry = Keepsakes(folder: nil)
+_ = pantry.add(["rice", "milk"], to: "shopping")
+pantry.edit = nil
+_ = pantry.add(["Milk", "tea"], to: "shopping")
+pantry.undo(pantry.edit!)
+precondition(shown(pantry) == ["shopping: milk", "shopping: rice"], "Undo must leave what was there before")
+_ = pantry.empty("shopping")
+pantry.undo(pantry.edit!)
+_ = pantry.remember("I like tea")
+pantry.undo(pantry.edit!)
+precondition(shown(pantry).count == 2 && pantry.memories.items.isEmpty)
+let profile = Data([0x30, 0x82, 1]) + Data("junk<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>ExpirationDate</key><date>2026-12-31T10:00:00Z</date></dict></plist>more".utf8)
+let expiry = AppExpiry.read(profile)!
+precondition(expiry == ISO8601DateFormatter().date(from: "2026-12-31T10:00:00Z") && AppExpiry.read(Data("nothing".utf8)) == nil)
+precondition(!AppExpiry.isSoon(nil) && !AppExpiry.isSoon(expiry, now: expiry.addingTimeInterval(-3 * 86400)) && AppExpiry.isSoon(expiry, now: expiry.addingTimeInterval(-86400)))

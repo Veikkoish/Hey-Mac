@@ -7,23 +7,21 @@ struct AssistantCapabilities {
 
     var prompt: String {
         """
-        App features include persistent named timers, lists, reminders, weather, local place lookup and directions.
+        App features include persistent named timers, alarms, lists, reminders, weather, local place lookup and directions.
         A nearby search can use a saved desk area or a one-time location permission.
         Web research and product comparisons are \(webSearch ? "enabled" : "not configured").
         Sending selected research links to the personal phone \(delivery ? "is enabled" : "needs a paired phone").
         For a second opinion the user can say "Think harder" before a question.
         Never confirm an action yourself. If a timer request reaches you, suggest the exact
-        command "Set a pasta timer for ten minutes" instead of pretending to set a timer.
+        command "Set a pasta timer for ten minutes" or "Wake me at seven" instead of pretending to set it.
         """
     }
 
     func answer(_ question: String) -> String? {
         let words = question.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
         if ["what can you do", "what are you able to do", "what are your capabilities", "how can you help me"].contains(words) {
-            var reply = "I can run timers and find places, tell you the weather and your day, and keep lists. Try “Add milk to my shopping list.”"
-            if webSearch { reply += " I can also research and compare products." }
-            if delivery { reply += " I can send selected links to your phone." }
-            return reply
+            return "I do timers, alarms, weather, your day, lists, places and most questions. "
+                + (delivery ? "Your iPhone has more under Settings, Things to say." : "Try “Add milk to my shopping list.”")
         }
         if words.hasPrefix("can you send"), words.contains("phone") || words.contains("link") {
             return delivery ? "Yes. After a search, say “Send me the first one.”" : "I can send research links once you pair an iPhone. Say “pair my phone.”"

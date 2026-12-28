@@ -72,9 +72,12 @@ final class CompanionTests: AppFlow {
         tap(app.tabBars.buttons["Lists"])
         see(button("rye bread"))
         shot("Lists")
+        checkTargets()
         tap("rye bread")
         XCTAssertEqual(button("rye bread").value as? String, "Done")
         tap("milk")
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(button("milk").value as? String, "Done")
         shot("Lists ticked")
         tap("milk")
         XCTAssertEqual(button("milk").value as? String, "Not done")
@@ -88,7 +91,16 @@ final class CompanionTests: AppFlow {
         item("add-packing").typeText("socks\n")
         see(button("socks"))
         shot("Lists two")
-        checkTargets()
+    }
+
+    func testThingsToSayAndExpiry() {
+        launch("fresh,companion,expiring")
+        tap(app.tabBars.buttons["Settings"])
+        see(text("This app stops opening"))
+        shot("Expiry")
+        tap("Things to say")
+        see(text("Wake me on weekdays"))
+        shot("Things to say")
     }
 
     func testPairingWithoutTheCamera() {

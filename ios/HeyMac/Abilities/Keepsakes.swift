@@ -30,6 +30,23 @@ final class Keepsakes {
         changes = Saved("list-changes", folder: folder)
     }
 
+    /// What changed since this was last cleared, to take it back.
+    struct Edit { var date = Date(); var list: String?; var on: [(String, String)] = [], off: [(String, String)] = [], learned: [UUID] = [], forgot: [Memory] = [] }
+    var edit: Edit?
+
+    func undo(_ edit: Edit) {
+        var new = lists.items
+        for (name, item) in edit.on { if let i = new.firstIndex(where: { Self.same($0.name, name) }) { new[i].items.removeAll { Self.same($0, item) } } }
+        for (name, item) in edit.off {
+            if let i = new.firstIndex(where: { Self.same($0.name, name) }) {
+                if !new[i].items.contains(where: { Self.same($0, item) }) { new[i].items.append(item) }
+            } else { new.append(KeptList(name: name, items: [item])) }
+        }
+        store(new)
+        memories.items = memories.items.filter { !edit.learned.contains($0.id) } + edit.forgot
+        self.edit = nil
+    }
+
     /// Deletes everything on this iPhone and tells nobody.
     func clear() { lists.erase(); memories.erase(); changes.erase() }
 
@@ -50,6 +67,11 @@ final class Keepsakes {
         let on = all(kept).filter { !before.contains(ListChange.key($0.0, $0.1)) }, off = all(old).filter { !after.contains(ListChange.key($0.0, $0.1)) }
         let made = on.map { change($0.0, $0.1, true) } + off.map { change($0.0, $0.1, false) }
         guard !made.isEmpty else { return }
+        var edit = edit ?? Edit()
+        edit.list = made.last?.list
+        edit.on += on
+        edit.off += off
+        self.edit = edit
         note(made)
         changed(made)
     }
@@ -153,7 +175,9 @@ final class Keepsakes {
         guard !text.isEmpty else { return "Remember what?" }
         guard !memories.items.contains(where: { Self.same($0.text, text) }) else { return "I already had that one." }
         guard memories.items.count < 100 else { return "My memory is full. Delete something in Settings first." }
-        memories.items.append(Memory(text: text))
+        let memory = Memory(text: text)
+        memories.items.append(memory)
+        edit = Edit(learned: [memory.id])
         guard memories.isSaved else { return Self.unsaved }
         return "Got it. I'll remember that \(Self.toYou(text))."
     }
@@ -168,9 +192,9 @@ final class Keepsakes {
         if ["everything", "everything you know", "everything about me"].contains(words.lowercased()) {
             return "That one takes a tap. Open Settings, then Memory and lists."
         }
-        let wanted = Set(Self.words(words))
         guard let match = recalled(words) else { return "I had nothing like that." }
         memories.items.removeAll { $0.id == match.id }
+        edit = Edit(forgot: [match])
         return "Forgotten: \(Self.toYou(match.text))."
     }
 

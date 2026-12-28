@@ -96,7 +96,7 @@ final class AppSettings: ObservableObject {
 
 #if DEBUG
 /// Switches for scripted runs. Release builds contain none of this.
-enum Launch {
+nonisolated enum Launch {
     static let environment = ProcessInfo.processInfo.environment
     /// A desk scenario from the UI tests. Keeps everything in memory.
     static let scenario = environment["HEYMAC_UI_TEST"]

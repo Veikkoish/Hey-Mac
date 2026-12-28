@@ -5,6 +5,7 @@ struct ListsView: View {
     let keepsakes: Keepsakes
     @ObservedObject private var lists: Saved<KeptList>
     @EnvironmentObject private var link: PeerLink
+    @Environment(\.scenePhase) private var scenePhase
     /// Ticked off since this opened, so a slip of the thumb can be undone.
     @State private var ticked: [String: [String]] = [:]
     @State private var drafts: [String: String] = [:]
@@ -34,6 +35,9 @@ struct ListsView: View {
                 }
             }
             .navigationTitle("Lists")
+            // Yesterday's shopping doesn't need to stay around crossed out.
+            .onDisappear { ticked = [:] }
+            .onChange(of: scenePhase) { if scenePhase == .background { ticked = [:] } }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("New list", systemImage: "plus") { newName = ""; naming = true } }

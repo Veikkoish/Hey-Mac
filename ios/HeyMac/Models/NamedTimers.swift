@@ -212,7 +212,10 @@ final class NamedTimers {
         guard end > now else {
             return "\(name.capitalized) timer finished."
         }
-        return remaining(name) + (scheduled ? "" : " No background alert. Check notification settings.")
+        // Say the time that was asked for, not what is left a moment later.
+        var left = remaining(name)
+        if case .start(_, let seconds) = command, end.timeIntervalSince(now) > Double(seconds) - 5 { left = "\(name.capitalized) has \(Self.format(seconds)) left." }
+        return left + (scheduled ? "" : " No background alert. Check notification settings.")
     }
 
     private static func format(_ seconds: Int) -> String {

@@ -6,8 +6,9 @@ final class DeskFlowTests: AppFlow {
         shot(name)
         let bounds = BezelCheck.safeBounds(app.frame)
         for element in app.buttons.allElementsBoundByIndex + app.staticTexts.allElementsBoundByIndex where element.exists && element.isHittable {
-            // Rows cut off by a scrolling form report their full size.
-            let frame = scrolls ? CGRect(origin: CGPoint(x: element.frame.midX, y: element.frame.midY), size: .zero) : element.frame.insetBy(dx: 1, dy: 1)
+            // Text cut off by a scroll view reports its full size, and so do rows in a form.
+            let window = scrolls ? app.scrollViews.allElementsBoundByIndex.map(\.frame).first { $0.intersects(element.frame) } : nil
+            let frame = window.map { $0.intersection(element.frame) } ?? (scrolls ? CGRect(origin: CGPoint(x: element.frame.midX, y: element.frame.midY), size: .zero) : element.frame.insetBy(dx: 1, dy: 1))
             XCTAssertTrue(bounds.contains(frame), "\(element.label) outside the opening on \(name): \(element.frame)", line: line)
         }
     }
@@ -215,6 +216,27 @@ final class DeskFlowTests: AppFlow {
         see(text("leaving it"))
     }
 
+    func testUndoAndCorrect() {
+        launch("fresh,desk,expiring", ["HEYMAC_SAY": "Hey Mac, set a pasta timer for nine minutes|No, fifteen minutes|Undo that|Undo that|Add milk to my shopping list|I meant oat milk|What's on my shopping list?|Open settings"])
+        func next(_ part: String, line: UInt = #line) {
+            let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+            _ = XCTWaiter.wait(for: [listening], timeout: 30)
+            item("advance").tap()
+            see(text(part), line: line)
+        }
+        tap(item("advance"))
+        see(item("countdown-pasta"))
+        next("Pasta has 15 minutes left")
+        next("Okay, undone")
+        XCTAssertFalse(item("countdown-pasta").exists)
+        next("Nothing I can undo")
+        next("Added milk")
+        next("Added oat milk")
+        next("On your shopping list: oat milk.")
+        next("This app stops opening")
+        checkOpening("Desk expiry", scrolls: true)
+    }
+
     func testAlarmRingsAndSnoozes() {
         launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, wake me on weekdays at 6:30|What alarms do I have?|Cancel all my alarms|Wake me in one minute"])
         func next(_ part: String, line: UInt = #line) {
@@ -238,7 +260,7 @@ final class DeskFlowTests: AppFlow {
 
     /// At night the face goes dim, and wakes up when someone touches it.
     func testNight() {
-        launch("fresh,desk,night")
+        launch("fresh,desk,night", ["HEYMAC_SAY": "Hey Mac, what time is it?"])
         see(item("face"))
         Thread.sleep(forTimeInterval: 3)
         func light() -> Double {
@@ -247,7 +269,7 @@ final class DeskFlowTests: AppFlow {
         }
         let dim = light()
         shot("Desk night")
-        item("face").tap()
+        item("advance").tap()
         Thread.sleep(forTimeInterval: 1.5)
         XCTAssertGreaterThan(light(), dim * 1.4)
         shot("Desk night awake")

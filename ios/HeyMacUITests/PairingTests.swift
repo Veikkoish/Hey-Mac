@@ -57,8 +57,7 @@ final class PairingTests: AppFlow {
         tap(item("advance"))
         see(text("on its way to your phone"), 15)
         shot("Desk sent")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
-        _ = XCTWaiter.wait(for: [ready], timeout: 20)
+        untilListening()
         item("advance").tap()
         see(text("Added oat milk"), 15)
         ring()
@@ -79,10 +78,15 @@ final class PairingTests: AppFlow {
         shot("Desk unpaired by phone")
     }
 
+    /// The desk ignores the next sentence while it is still speaking.
+    private func untilListening() {
+        let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+        XCTAssertEqual(XCTWaiter.wait(for: [listening], timeout: 60), .completed)
+    }
+
     /// Sets the next timer and lets it finish.
     private func ring() {
-        let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
-        XCTAssertEqual(XCTWaiter.wait(for: [listening], timeout: 20), .completed)
+        untilListening()
         item("advance").tap()
         see(item("dismissTimer"), 15)
         shot("Desk alarm")

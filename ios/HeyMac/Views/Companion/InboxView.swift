@@ -30,6 +30,7 @@ struct InboxView: View {
     private var list: some View {
         List {
             Section {
+                if link.isPaired, let date = app.deskExpires, AppExpiry.isSoon(date) { ExpiryNote(whose: "The desk app", date: date) }
                 if let peer = link.peer {
                     HStack {
                         Text(peer.name)
@@ -111,6 +112,8 @@ struct CompanionSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let date = AppExpiry.date, AppExpiry.isSoon(date) { Section { ExpiryNote(whose: "This app", date: date) } }
+                Section { NavigationLink("Things to say") { ThingsToSay() } }
                 Section("Assistant") {
                     NavigationLink { ClaudePage() } label: { LabeledContent("Claude", value: settings.claudeReady ? "Connected" : settings.services.contains(.claude) ? "Off" : "No key") }
                     NavigationLink { ServicePage(service: .tavily) } label: { LabeledContent("Web search", value: settings.services.contains(.tavily) ? "On" : "Off") }

@@ -19,6 +19,7 @@ struct DeskSettings: View {
                 if let name = link.endedBy {
                     Section { Text("\(name) ended the pairing. If it shared a Claude key, that is gone too."); Button("Pair again") { link.endedBy = nil; path = [.pairing] } }
                 }
+                if let date = AppExpiry.date, AppExpiry.isSoon(date) { Section { ExpiryNote(whose: "This app", date: date) } }
                 Section("Assistant") {
                     row("Claude", settings.claudeReady ? "Connected" : settings.services.contains(.claude) ? "Off" : "No key", .claude)
                     row("Web search", settings.services.contains(.tavily) ? "On" : "Off", .search)

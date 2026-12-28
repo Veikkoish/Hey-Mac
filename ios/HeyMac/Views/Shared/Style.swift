@@ -34,9 +34,11 @@ struct DeskButton: ButtonStyle {
     var wide = true
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
+        // Beyond this size a button's words would break in the middle. They are large already.
         configuration.label.font(.headline).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .foregroundStyle(main ? Color(red: 0.05, green: 0.2, blue: 0.45) : .white)
-            .padding(.horizontal, 16).padding(.vertical, 6)
+            .padding(.horizontal, wide ? 8 : 16).padding(.vertical, 6)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 48)
             .background(main ? AnyShapeStyle(.white) : AnyShapeStyle(.black.opacity(0.45)), in: .rect(cornerRadius: 14))
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)

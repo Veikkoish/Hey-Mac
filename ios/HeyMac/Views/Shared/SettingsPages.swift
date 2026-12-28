@@ -315,11 +315,25 @@ struct DeletePage: View {
     }
 }
 
+/// Apps installed from Xcode with a free account last a week.
+struct ExpiryNote: View {
+    let whose: String
+    let date: Date
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(whose) \(date > Date() ? "stops" : "stopped") opening \(date.formatted(.dateTime.weekday(.wide).hour().minute()))").font(.headline)
+            Text("Connect \(whose == "This app" ? "this" : "that") iPhone to Xcode and press Run again. Nothing is lost. A paid developer account makes it last a year.").font(.subheadline).foregroundStyle(Color.quiet)
+        }
+        .accessibilityElement(children: .combine).accessibilityIdentifier("expiry")
+    }
+}
+
 struct AboutPage: View {
     var body: some View {
         Form {
             Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                if let date = AppExpiry.date { LabeledContent("Works until", value: date.formatted(date: .abbreviated, time: .shortened)) }
                 Link("Source code", destination: Brand.source)
                 Link("Run your own relay", destination: Brand.relayGuide)
             } footer: { Group { Text("\(Brand.name) is open source and not affiliated with Apple, Anthropic, OpenAI or Tavily.") }.foregroundStyle(Color.quiet) }

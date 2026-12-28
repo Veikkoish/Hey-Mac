@@ -732,10 +732,38 @@ class AssistantViewModel: ObservableObject {
         #if DEBUG
         if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" && localFixtures[scenario ?? ""] == nil { return }
         #endif
-        let request = AnswerMode.parse(messageToSend)
+        var request = AnswerMode.parse(messageToSend)
+        // Only the latest change can be taken back, so anything else said meanwhile ends that.
+        let last = takeLastChange()
+        if let correction = Correction(messageToSend) {
+            switch correction {
+            case .undo:
+                let generation = turnGeneration
+                if let last { await last.undo() }
+                abilities.keepsakes.edit = nil
+                if generation == turnGeneration { await processResponse(last == nil ? "Nothing I can undo." : "Okay, undone.", timer: true) }
+                return
+            case .replace(let words, let isExplicit):
+                if let last, let right = last.corrected(words, isExplicit: isExplicit) {
+                    let generation = turnGeneration
+                    await last.undo()
+                    abilities.keepsakes.edit = nil
+                    guard generation == turnGeneration else { return }
+                    request = AnswerMode.parse(right)
+                }
+            }
+        }
         if let command = AlarmCommand(request.question) {
             let generation = turnGeneration
+            let before = alarms.items
             let reply = await alarms.apply(command)
+            let after = alarms.items
+            let added = after.filter { alarm in !before.contains { $0.id == alarm.id } }, removed = before.filter { alarm in !after.contains { $0.id == alarm.id } }
+            if !added.isEmpty || !removed.isEmpty {
+                var days = Set<Int>()
+                if case .set(_, _, let wanted, _) = command { days = wanted }
+                lastChange = LastChange(kind: .alarm(days)) { [weak self] in await self?.alarms.undo(added: added, removed: removed) }
+            }
             if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
         }
@@ -743,7 +771,9 @@ class AssistantViewModel: ObservableObject {
             let generation = turnGeneration
             checkTimers()
             guard generation == turnGeneration else { return }
+            let before = timers.deadlines
             let reply = await timers.apply(command)
+            noteTimer(command, before)
             if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
         }
@@ -752,11 +782,37 @@ class AssistantViewModel: ObservableObject {
         #else
         let isPlain = true
         #endif
-        if isPlain, request.mode == .standard, pendingPlace == nil, let command = AbilityCommand(messageToSend) {
+        if isPlain, request.mode == .standard, pendingPlace == nil, let command = AbilityCommand(request.question) {
             await use(command, messageToSend)
             return
         }
         await route(request.question, mode: request.mode)
+    }
+
+    private var lastChange: LastChange?
+
+    private func takeLastChange() -> LastChange? {
+        defer { lastChange = nil; abilities.keepsakes.edit = nil }
+        if let edit = abilities.keepsakes.edit, edit.date.timeIntervalSinceNow > -90 {
+            return LastChange(kind: edit.list.map { .list($0) } ?? .other) { [abilities] in abilities.keepsakes.undo(edit) }
+        }
+        return lastChange?.isFresh == true ? lastChange : nil
+    }
+
+    private func noteTimer(_ command: TimerCommand, _ before: [String: Date]) {
+        switch command {
+        case .start(let name, _) where before[name] == nil && timers.deadlines[name] != nil:
+            lastChange = LastChange(kind: .timer(name)) { [weak self] in _ = await self?.timers.apply(.cancel(name)) }
+        case .cancel(let name), .extend(let name, _):
+            guard let old = before[name], timers.deadlines[name] != old else { return }
+            lastChange = LastChange(kind: .other) { [weak self] in
+                guard let self else { return }
+                if timers.deadlines[name] != nil { _ = await timers.apply(.cancel(name)) }
+                let left = Int(old.timeIntervalSinceNow.rounded())
+                if left > 0 { _ = await timers.apply(.start(name, left)) }
+            }
+        default: break
+        }
     }
 
     /// Answers from this iPhone, without a brain.
