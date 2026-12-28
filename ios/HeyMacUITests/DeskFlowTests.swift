@@ -215,6 +215,27 @@ final class DeskFlowTests: AppFlow {
         see(text("leaving it"))
     }
 
+    func testAlarmRingsAndSnoozes() {
+        launch("fresh,desk", ["HEYMAC_SAY": "Hey Mac, wake me on weekdays at 6:30|What alarms do I have?|Cancel all my alarms|Wake me in one minute"])
+        func next(_ part: String, line: UInt = #line) {
+            let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Listening..."), object: item("face"))
+            _ = XCTWaiter.wait(for: [listening], timeout: 20)
+            item("advance").tap()
+            see(text(part), line: line)
+        }
+        tap(item("advance"))
+        see(text("Alarm set on weekdays at 6:30"))
+        checkOpening("Desk alarm set")
+        next("One alarm")
+        next("Canceled the alarm")
+        next("Alarm set at")
+        see(text("It's "), 75)
+        checkOpening("Desk alarm rings")
+        XCTAssertEqual(item("repeatTimer").label, "Snooze")
+        item("repeatTimer").tap()
+        XCTAssertTrue(item("dismissTimer").waitForNonExistence(timeout: 5))
+    }
+
     /// At night the face goes dim, and wakes up when someone touches it.
     func testNight() {
         launch("fresh,desk,night")

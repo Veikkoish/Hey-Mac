@@ -204,7 +204,7 @@ final class Abilities {
         return parts.joined(separator: " ")
     }
 
-    private static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     static func moment(_ date: Date, now: Date) -> String {
         let calendar = Calendar.current

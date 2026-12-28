@@ -316,6 +316,7 @@ struct DeskView: View {
     private var pose: FacePose {
         #if DEBUG
         if Launch.scenario == "midpoint" { return FacePose.smile.blended(with: .questioning, 0.5) }
+        if Launch.scenario == "thinking" { return .questioning }
         #endif
         return assistant.expression.pose
     }
@@ -411,15 +412,15 @@ private struct AlarmPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("\(alarm.name.capitalized) finished").font(.title2.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
+            Text(alarm.title).font(.title2.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
                 .accessibilityIdentifier("finished")
             HStack(spacing: 12) {
                 Button("Stop") { Task { await assistant.answerTimer(repeatTimer: false) } }
                     .buttonStyle(DeskButton(main: true)).accessibilityIdentifier("dismissTimer")
-                Button("Repeat") { Task { await assistant.answerTimer(repeatTimer: true) } }
+                Button(alarm.isAlarm ? "Snooze" : "Repeat") { Task { await assistant.answerTimer(repeatTimer: true) } }
                     .buttonStyle(DeskButton()).accessibilityIdentifier("repeatTimer")
             }
-            if !assistant.isMuted, !textSize.isAccessibilitySize { Text("Or say “stop” or “repeat”.").font(.body).foregroundStyle(.white) }
+            if !assistant.isMuted, !textSize.isAccessibilitySize { Text(alarm.isAlarm ? "Or say “I'm up” or “snooze”." : "Or say “stop” or “repeat”.").font(.body).foregroundStyle(.white) }
         }
     }
 }

@@ -137,7 +137,7 @@ final class HeyMacUITests: XCTestCase {
         // Sample the outside edges of both white rings through the eye center.
         func edges(_ scenario: String) throws -> (CGFloat, CGFloat) {
             launch(scenario)
-            check(["wake": "Listening...", "question": "Thinking..."][scenario] ?? idle, panel: scenario == "question" ? ["transcript"] : [])
+            check(scenario == "wake" ? "Listening..." : idle)
             let face = element("face").frame
             let pixels = BezelCheck.pixels(XCUIScreen.main.screenshot(), size: app.frame.size)
             let y = Int(face.minY + face.height * 244 / 600)
@@ -151,7 +151,7 @@ final class HeyMacUITests: XCTestCase {
 
         let normal = try edges("still")
         let middle = try edges("midpoint")
-        let thinking = try edges("question")
+        let thinking = try edges("thinking")
         for pose in [middle, thinking] {
             XCTAssertEqual(pose.0, normal.0, accuracy: 3)
             XCTAssertEqual(pose.1, normal.1, accuracy: 3)

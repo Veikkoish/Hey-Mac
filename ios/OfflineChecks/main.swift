@@ -390,3 +390,42 @@ kitchen.forgetEverything()
 precondition(pocket.merge(toPocket) && kitchen.merge(pocket.snapshot) && shown(pocket).isEmpty && shown(kitchen).isEmpty)
 let sealed = try JSONDecoder().decode(PeerMessage.self, from: JSONEncoder().encode(PeerMessage.lists(kitchen.snapshot)))
 precondition(sealed == .lists(kitchen.snapshot))
+
+// Alarms, said on Thursday 24 December at 14:00.
+struct FakeAlarmAlerts: AlarmAlerts { func set(_ alarm: WakeAlarm) async -> Bool { true }; func remove(_ alarm: WakeAlarm) {} }
+func wake(_ text: String, _ now: Date = noon) -> String {
+    guard case .set(let hour, let minute, let days, let date)? = AlarmCommand(text, now: now) else { return "\(String(describing: AlarmCommand(text, now: now)))" }
+    return "\(hour):\(minute) \(days.sorted()) +\(Int(date.timeIntervalSince(now) / 60))"
+}
+for (text, want) in [
+    ("Wake me at seven", "7:0 [] +1020"), ("Wake me up at 6:30 tomorrow", "6:30 [] +990"), ("Set an alarm for 7 am", "7:0 [] +1020"), ("Set an alarm for 5 pm", "17:0 [] +180"),
+    ("Set an alarm for seven in the evening", "19:0 [] +300"), ("Wake me at half past six", "6:30 [] +990"), ("Wake me in 20 minutes", "14:20 [] +20"), ("Please set an alarm for 17:15", "17:15 [] +195"),
+    ("Wake me up at 6:30 on weekdays", "6:30 [2, 3, 4, 5, 6] +990"), ("Wake me every day at 8", "8:0 [1, 2, 3, 4, 5, 6, 7] +1080"), ("Set an alarm for 9 on weekends", "9:0 [1, 7] +2580"),
+    ("Wake me every Monday and Friday at 7", "7:0 [2, 6] +1020"), ("Set an alarm every weekday at seven", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me on Saturday at 9", "9:0 [] +2580"),
+    ("Wake me up tomorrow at noon", "12:0 [] +1320"), ("Set an alarm for tomorrow at 7", "7:0 [] +1020"), ("Wake me at quarter to eight", "7:45 [] +1065")
+] { precondition(wake(text) == want, "\(text) → \(wake(text)), wanted \(want)") }
+precondition(AlarmCommand("Wake me up", now: noon) == .help && AlarmCommand("What alarms do I have?") == .list && AlarmCommand("Wake me next week", now: noon) == .help)
+precondition(AlarmCommand("Cancel my alarm") == .cancel(hour: nil, minute: nil, all: false) && AlarmCommand("Cancel all my alarms") == .cancel(hour: nil, minute: nil, all: true))
+precondition(AlarmCommand("Cancel the seven alarm", now: noon) == .cancel(hour: 7, minute: 0, all: false) && AlarmCommand("Turn off the 6:30 alarm", now: noon) == .cancel(hour: 6, minute: 30, all: false))
+precondition(AlarmCommand("What wakes me up in the morning?") == nil && AlarmCommand("Tell me about fire alarms") == nil && AlarmCommand("Set a pasta timer for nine minutes") == nil)
+let shelfDefaults = UserDefaults(suiteName: "alarm-check")!
+shelfDefaults.removePersistentDomain(forName: "alarm-check")
+var alarms = Alarms(defaults: shelfDefaults, alerts: FakeAlarmAlerts())
+_ = await alarms.apply(AlarmCommand("Wake me at seven", now: noon)!, now: noon)
+let twice = await alarms.apply(AlarmCommand("Wake me at seven", now: noon)!, now: noon)
+let weekly = await alarms.apply(AlarmCommand("Wake me on weekdays at 6:30", now: noon)!, now: noon)
+precondition(twice.hasPrefix("You already") && weekly.hasPrefix("Alarm set on weekdays at 6:30"), weekly)
+alarms = Alarms(defaults: shelfDefaults, alerts: FakeAlarmAlerts()) // a restart
+precondition(alarms.items.count == 2)
+let rung = alarms.collectDue(now: noon.addingTimeInterval(16.5 * 3600 + 5))
+precondition(rung.due.map(\.hour) == [6] && rung.missed.isEmpty && alarms.items.count == 2)
+let slept = alarms.collectDue(now: noon.addingTimeInterval(20 * 3600))
+precondition(slept.due.isEmpty && slept.missed.map(\.hour) == [7] && alarms.items.count == 1 && alarms.next == noon.addingTimeInterval((3 * 24 + 16.5 * 3600 / 3600) * 3600))
+await alarms.snooze(now: noon)
+precondition(alarms.next == noon.addingTimeInterval(540))
+let which = await alarms.apply(.cancel(hour: nil, minute: nil, all: false), now: noon)
+let gone = await alarms.apply(.cancel(hour: nil, minute: nil, all: true), now: noon)
+precondition(which.hasPrefix("Which one") && gone == "Canceled all 2 alarms." && alarms.items.isEmpty)
+shelfDefaults.removePersistentDomain(forName: "alarm-check")
+let nights = NightHours()
+precondition(nights.contains(late) && nights.contains(early) && !nights.contains(noon) && !NightHours(from: 60, to: 60).contains(early) && NightHours(from: 0, to: 300).contains(early))

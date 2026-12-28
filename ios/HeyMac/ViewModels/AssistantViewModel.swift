@@ -35,6 +35,7 @@ class AssistantViewModel: ObservableObject {
     private let abilities: Abilities
     private var conversation = Conversation()
     private let timers: NamedTimers
+    private let alarms: Alarms
     @Published private(set) var countdowns: [String: Date] = [:]
     @Published private(set) var finished: [NamedTimers.Finished] = []
     private let chime = TimerChime()
@@ -43,15 +44,20 @@ class AssistantViewModel: ObservableObject {
 
     private func watchTimers() {
         timers.changed = { [weak self] dates in self?.scheduleExpiry(dates) }
+        alarms.changed = { [weak self] in if let self { self.scheduleExpiry(self.timers.deadlines) } }
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in self?.alarms.realign() }.store(in: &cancellables)
+        }
         scheduleExpiry(timers.deadlines)
     }
 
     private func scheduleExpiry(_ dates: [String: Date]) {
         countdowns = dates
         expiry?.cancel()
-        guard let next = dates.values.min() else { return }
+        guard let next = (Array(dates.values) + [alarms.next].compactMap { $0 }).min() else { return }
         expiry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+            // In steps, because someone may set the iPhone's clock.
+            while !Task.isCancelled, next.timeIntervalSinceNow > 0 { try? await Task.sleep(for: .seconds(min(120, max(0.01, next.timeIntervalSinceNow)))) }
             guard !Task.isCancelled else { return }
             self?.checkTimers()
         }
@@ -70,11 +76,13 @@ class AssistantViewModel: ObservableObject {
 
     private func checkTimers() {
         guard foreground else { return }
-        let due = timers.collectFinished()
+        let (ringing, missed) = alarms.collectDue()
+        if let missed = missed.last { error = "I wasn't open for your \(Abilities.clock(missed.next)) alarm." }
+        let due = timers.collectFinished() + ringing.map { NamedTimers.Finished(name: "It's \(Abilities.clock($0.next))", seconds: 0, date: $0.next, isAlarm: true) }
         guard !due.isEmpty else { return }
         finished.append(contentsOf: due)
         // Hours-old timers from a closed app would only confuse the other phone.
-        for timer in due where timer.date.timeIntervalSinceNow > -120 && link.isPaired {
+        for timer in due where !timer.isAlarm && timer.date.timeIntervalSinceNow > -120 && link.isPaired {
             Task { await link.send(.item(DeskItem(kind: .timer, title: timer.name == "timer" ? "Timer finished" : "\(timer.name.capitalized) timer finished", text: "", links: [], date: timer.date))) }
         }
         cancelSessionTimeout()
@@ -98,7 +106,9 @@ class AssistantViewModel: ObservableObject {
         let item = finished.removeFirst()
         transcript = ""
         if finished.isEmpty { chime.stop() }
-        if repeatTimer {
+        if item.isAlarm {
+            if repeatTimer { await alarms.snooze() }
+        } else if repeatTimer {
             let reply = await timers.apply(.start(item.name, item.seconds))
             if timers.deadlines[item.name] == nil {
                 error = reply
@@ -317,6 +327,7 @@ class AssistantViewModel: ObservableObject {
         #if DEBUG
         if let scenario = Launch.scenario {
             phone = PhoneDelivery(senders: [MockPhone()])
+            alarms = Alarms(defaults: nil, alerts: SilentAlarmAlerts())
             timers = NamedTimers(defaults: nil, alerts: SilentTimerAlerts(allowed: scenario != "timers"))
             watchTimers()
             return
@@ -326,6 +337,11 @@ class AssistantViewModel: ObservableObject {
         phone = PhoneDelivery(senders: [PairedPhone(link: link)])
         #endif
         timers = NamedTimers(defaults: settings.defaults, alerts: TimerNotifications())
+        #if DEBUG
+        alarms = Alarms(defaults: settings.defaults, alerts: Launch.has("brain") ? SilentAlarmAlerts() : AlarmNotifications())
+        #else
+        alarms = Alarms(defaults: settings.defaults, alerts: AlarmNotifications())
+        #endif
         watchTimers()
         setupBindings()
         abilities.timers = { [weak self] in
@@ -717,6 +733,12 @@ class AssistantViewModel: ObservableObject {
         if scenario != nil && serviceFixture == nil && scenario != "timers" && scenario != "missing" && localFixtures[scenario ?? ""] == nil { return }
         #endif
         let request = AnswerMode.parse(messageToSend)
+        if let command = AlarmCommand(request.question) {
+            let generation = turnGeneration
+            let reply = await alarms.apply(command)
+            if generation == turnGeneration { await processResponse(reply, timer: true) }
+            return
+        }
         if let command = TimerCommand(request.question) {
             let generation = turnGeneration
             checkTimers()

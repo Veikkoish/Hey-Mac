@@ -6,6 +6,8 @@ enum AlarmAction {
     init?(_ phrase: String) {
         switch phrase.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines)) {
         case "dismiss", "cancel", "okay", "ok", "thanks", "thank you", "stop": self = .dismiss
+        case "i'm up", "i’m up", "i'm awake", "i’m awake", "good morning": self = .dismiss
+        case "snooze", "five more minutes", "ten more minutes", "later": self = .restart
         case "repeat", "repeat timer": self = .restart
         default: return nil
         }
@@ -22,7 +24,7 @@ enum TimerCommand: Equatable {
             .replacingOccurrences(of: #" please$"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         func match(_ pattern: String) -> [String]? {
-            guard let regex = try? NSRegularExpression(pattern: "^" + pattern + "$"),
+            guard let regex = try? NSRegularExpression(pattern: "^(?:" + pattern + ")$"),
                   let m = regex.firstMatch(in: words, range: NSRange(words.startIndex..., in: words)) else { return nil }
             return (1..<m.numberOfRanges).map { i in
                 Range(m.range(at: i), in: words).map { String(words[$0]) } ?? ""
@@ -122,6 +124,8 @@ final class NamedTimers {
         let name: String
         let seconds: Int
         var date = Date()
+        var isAlarm = false
+        var title: String { isAlarm ? name : "\(name.capitalized) finished" }
     }
 
     func collectFinished(now: Date = Date()) -> [Finished] {

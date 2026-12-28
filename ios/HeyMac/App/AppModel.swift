@@ -202,6 +202,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.unregisterForRemoteNotifications()
         link.endedBy = nil
         NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
+        Alarms(defaults: settings.defaults, alerts: AlarmNotifications()).clear()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         chats.erase()
@@ -219,6 +220,7 @@ final class AppModel: ObservableObject {
     private func prepareDemo() {
         if Launch.has("fresh") {
             NamedTimers(defaults: settings.defaults, alerts: TimerNotifications()).clear()
+        Alarms(defaults: settings.defaults, alerts: AlarmNotifications()).clear()
             settings.erase()
             chats.items = []
             inbox.items = []
