@@ -133,7 +133,9 @@ final class Keepsakes {
     static func spoken(_ items: [String]) -> String { items.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
 
     func add(_ items: [String], to name: String) -> String {
-        let clean = items.map { String($0.prefix(120)) }
+        // “Milk, milk” is one thing to buy.
+        var clean: [String] = []
+        for item in items.map({ String($0.prefix(120)) }) where !clean.contains(where: { Self.same($0, item) }) { clean.append(item) }
         var list = lists.items.first { Self.same($0.name, name) } ?? KeptList(name: name, items: [])
         let new = clean.filter { item in !list.items.contains { Self.same($0, item) } }
         guard list.items.count + new.count <= 200, lists.items.count < 40 || lists.items.contains(where: { $0.id == list.id }) else { return "That list is full. Clear it first." }
@@ -156,8 +158,8 @@ final class Keepsakes {
             let items = lists.items[index].items, words = Set(Self.words(item))
             // “Bread” finds rye bread. “Oil” doesn't find toilet paper.
             let found = items.filter { Self.same($0, item) }.nonEmpty ?? items.filter { !words.isEmpty && words.isSubset(of: Self.words($0)) }
-            if found.count > 1 { return "Which one: \(found.prefix(4).formatted(.list(type: .or).locale(Locale(identifier: "en_US"))))?" }
-            if let one = found.first { gone.append(one) } else { missing.append(item) }
+            if found.count > 1, !found.allSatisfy({ Self.same($0, found[0]) }) { return "Which one: \(found.prefix(4).formatted(.list(type: .or).locale(Locale(identifier: "en_US"))))?" }
+            if !found.isEmpty { gone += found } else { missing.append(item) }
         }
         var new = lists.items
         new[index].items.removeAll { gone.contains($0) }

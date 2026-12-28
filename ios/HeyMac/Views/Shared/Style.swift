@@ -144,7 +144,7 @@ extension RelayError {
         case .usedCode: "Another iPhone already used that code. Make a new one on the desk."
         case .wrongCode: "That code isn't valid. Make a new one on the desk."
         case .ended: "That code is no longer valid. Make a new one on the desk."
-        case .noDesk: "Can't find your desk. Keep its code on screen and check that both iPhones are on the same Wi-Fi. Guest networks often keep devices apart."
+        case .noDesk: "Can't find your desk. Keep its code on screen. Codes stop working after ten minutes, so tap New code there if yours is older. Both iPhones also need the same Wi-Fi, not a guest network."
         case .localNetworkOff: "iOS keeps \(Brand.name) off your local network, so it can't find the desk. Turn on Local Network for it in iPhone Settings."
         case .busy: "The relay is busy. Try again in a minute."
         case .notPaired, .unreachable: "Can't reach the relay, the server that connects your two iPhones. Check this iPhone's internet, that the server is running, and its address on the desk."

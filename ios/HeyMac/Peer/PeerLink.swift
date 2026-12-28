@@ -310,7 +310,12 @@ final class PeerLink: ObservableObject {
                 if record?.outbox.isEmpty == false { await flush() }
             } catch RelayError.ended {
                 guard !Task.isCancelled else { return }
-                if record?.channel.mailbox == id { ended() } else if opening?.mailbox?.box.id == id { opening = nil; code = nil; status = .idle }
+                if record?.channel.mailbox == id { ended() } else if opening?.mailbox?.box.id == id {
+                    opening = nil
+                    // Still on screen, as expired, with a button for a new one.
+                    code = code.map { Code(offer: $0.offer, expires: Date()) }
+                    status = .idle
+                }
                 return
             } catch {
                 guard !Task.isCancelled else { return }
@@ -514,10 +519,22 @@ final class PeerLink: ObservableObject {
             wire.send(frame)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(5))
-                self?.answers.removeValue(forKey: id)?.resume(returning: false)
+                guard let late = self?.answers.removeValue(forKey: id) else { return }
+                late.resume(returning: false)
+                self?.flushLater()
             }
         }
     }
+
+    /// The connection is up but the other phone didn't confirm. Nothing else would send it again on a quiet day.
+    private func flushLater() {
+        again?.cancel()
+        again = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled { await self?.flush() }
+        }
+    }
+    private var again: Task<Void, Never>?
 
     /// Companion: keeps looking for the desk while the app is open.
     private func dial() async {
@@ -598,6 +615,13 @@ final class PeerLink: ObservableObject {
                     }
                 })
             }
+        }
+        // A desk goes by another name each day.
+        if fresh.contains(where: { $0.role == .desk }) {
+            partings.append(Task { [weak self] in
+                try? await Task.sleep(for: .seconds(86401 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 86400)))
+                if !Task.isCancelled { self?.partWays() }
+            })
         }
     }
 

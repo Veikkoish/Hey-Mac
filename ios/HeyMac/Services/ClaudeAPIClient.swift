@@ -38,6 +38,7 @@ actor ClaudeAPIClient {
     ) -> AsyncThrowingStream<StreamEvent, Error> {
         let (events, continuation) = AsyncThrowingStream<StreamEvent, Error>.makeStream()
         let producer = Task {
+            var did: [String] = []
             do {
                 var messages: [[String: Any]] = conversation.messages
                 messages.append(["role": "user", "content": try conversation.question(message)])
@@ -45,7 +46,6 @@ actor ClaudeAPIClient {
                 var searches = 0
                 var actions = 0
                 var readAgenda = false
-                var did: [String] = []
                 let offered = tools + abilities
                 var searchCache: [String: String] = [:]
                 var selectedModel = mode == .deeper ? AppConfig.sonnetModel : model
@@ -203,6 +203,15 @@ actor ClaudeAPIClient {
                                     result = lines.isEmpty ? "No results found." : lines.joined(separator: "\n")
                                     searchCache[key] = result
                                 }
+                            } catch WebSearchError.httpError(let status) where [401, 403, 432, 433].contains(status) {
+                                try Task.checkCancellation()
+                                let why = status < 432 ? "Tavily rejected the web search key. Update it in Settings." : "Your Tavily account is out of search credit."
+                                if placeRequest {
+                                    continuation.yield(.complete(why, nil))
+                                    continuation.finish()
+                                    return
+                                }
+                                result = "Search unavailable. Tell the user: " + why
                             } catch {
                                 try Task.checkCancellation()
                                 if placeRequest {
@@ -227,14 +236,19 @@ actor ClaudeAPIClient {
                     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw ClaudeError.invalidResponse
                     }
-                    continuation.yield(.complete(notice + text, nil))
+                    let end = stopReason == "max_tokens" ? "… That's as far as I got. Ask me to go on." : ""
+                    continuation.yield(.complete(notice + text + end, nil))
                     continuation.finish()
                     return
                 }
 
                 throw ClaudeError.tooManyToolRounds
             } catch {
-                continuation.finish(throwing: error)
+                // Don't report a failure for something that was done.
+                if !Task.isCancelled, !(error is CancellationError), !did.isEmpty {
+                    continuation.yield(.complete(did.joined(separator: " "), nil))
+                    continuation.finish()
+                } else { continuation.finish(throwing: error) }
             }
         }
         continuation.onTermination = { _ in producer.cancel() }

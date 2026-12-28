@@ -31,6 +31,8 @@ WORKS RIGHT AWAY, WITHOUT AN ACCOUNT
 • Places nearby, with directions
 • Your own Shortcuts, for lights, music or anything else
 
+Timers and alarms run on the desk iPhone.
+
 BRING A CLAUDE KEY AND ASK ANYTHING
 Add your own API key from Anthropic and it can answer questions, compare products
 and help you write. You pay Anthropic for what you use. No subscription to us.
@@ -64,7 +66,7 @@ collected if they keep it, so the careful answers are:
 | Data | Collected | Linked to the user | Tracking | Why |
 |---|---|---|---|---|
 | Other user content (questions, answers) | Yes, by Anthropic, OpenAI or Tavily | Yes, through the user's own account there | No | App functionality |
-| Coarse location (a town's name) | Yes, by Open-Meteo or Apple Maps | No | No | App functionality |
+| Coarse location (a town or neighborhood) | Yes, by Anthropic, Tavily, Open-Meteo or Apple | Yes, through the user's own account at Anthropic or Tavily | No | App functionality |
 | Everything else | No | | | |
 
 The privacy policy URL can point to [PRIVACY.md](../PRIVACY.md) on GitHub once a
@@ -73,9 +75,9 @@ contact address is added.
 ## Notes for App Review
 
 > The app has two roles, chosen at first launch. Everything except questions to
-> Claude works without a key: try “What's the weather in Helsinki?”, “Add milk to my
-> shopping list” or “Set a tea timer for five seconds”. In the companion role, type them
-> in a chat. For questions to Claude, add the API key below under Settings → Claude.
+> Claude works without a key: in the companion role, type “What's the weather in
+> Helsinki?” or “Add milk to my shopping list” in a chat. Timers and alarms are on the desk:
+> in that role, say “Hey Mac, set a tea timer for five seconds”. For questions to Claude, add the API key below under Settings → Claude.
 > In the desk role the microphone listens for the phrase “Hey Mac” only while the
 > app is open on screen, and a Mute button is always one tap away.
 

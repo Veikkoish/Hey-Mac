@@ -53,7 +53,7 @@ nonisolated enum AlarmCommand: Equatable {
             guard !said.isEmpty else { self = .help; return }
             // Anything else about alarms is a question for a brain.
             // “A work alarm for seven” is still about seven.
-            let isLabel = p[0].range(of: "\\d|afternoon|evening|night", options: .regularExpression) == nil && !p[1].isEmpty
+            let isLabel = p[0].range(of: "\\d|afternoon|evening|night|day|week|month|every|\\bother|next|except|tomorrow|\\b[ap]\\.?m\\b", options: .regularExpression) == nil && !p[1].isEmpty
             guard var time = Self.time(said, now, calendar) ?? (isLabel ? Self.time(p[1], now, calendar) : nil) else { return nil }
             if !time.days.isEmpty { time.date = WakeAlarm.next(time.hour, time.minute, time.days, after: now, calendar) ?? time.date }
             self = .set(hour: time.hour, minute: time.minute, days: time.days, date: time.date)
@@ -90,7 +90,10 @@ nonisolated enum AlarmCommand: Equatable {
             date = read((isLate ? today : rest) + " in the morning")
         } else if isLate, today != rest, rest.range(of: "\\ba\\.?m\\b|morning", options: .regularExpression) != nil { date = read(today) }
         guard let date = date ?? read(rest) else { return nil }
-        return (calendar.component(.hour, from: date), calendar.component(.minute, from: date), days, date, isClear)
+        let hour = calendar.component(.hour, from: date)
+        // Half past midnight on Friday night is on Saturday.
+        let isNextDay = hour < 5 && raw.range(of: "\\bnight\\b", options: .regularExpression) != nil
+        return (hour, calendar.component(.minute, from: date), isNextDay ? Set(days.map { $0 % 7 + 1 }) : days, date, isClear)
     }
 }
 

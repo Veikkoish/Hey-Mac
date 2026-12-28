@@ -54,7 +54,8 @@ struct LastChange {
             // “Friday at eight” brings its own day.
             if SpokenDays.names.contains(where: words.contains) || words.contains("week") || words.contains("every") { day = "" }
             let time = words.hasPrefix("at ") ? words : "at " + words
-            let tries = (day.isEmpty && alarm.next > Date() && words.contains("day") ? ["wake me \(words)", "wake me on \(words)"] : []) + (alarm.hour >= 13 ? ["wake me \(day)\(time) pm"] : []) + ["wake me \(day)\(time)", "wake me \(time)", "wake me \(words)"]
+            let isEvening = alarm.hour >= 13 && words.range(of: "\\b[ap]\\.?m\\b|morning|noon|evening|night", options: .regularExpression) == nil
+            let tries = (day.isEmpty && isEvening ? ["wake me \(words) pm", "wake me on \(words) pm"] : []) + (day.isEmpty && alarm.next > Date() && words.contains("day") ? ["wake me \(words)", "wake me on \(words)"] : []) + (alarm.hour >= 13 ? ["wake me \(day)\(time) pm"] : []) + ["wake me \(day)\(time)", "wake me \(time)", "wake me \(words)"]
             return tries.first { if case .set? = AlarmCommand($0) { true } else { false } }
         case .list(let name): return isExplicit && SpokenTime.number(words) == nil && !["thanks", "thank you", "stop", "no", "yes"].contains(words) ? "add \(words) to my \(name) list" : nil
         case .other: return nil

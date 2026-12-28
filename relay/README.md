@@ -19,7 +19,7 @@ cd relay && HOST=0.0.0.0 npm start
 ```
 
 Then enter `http://<this computer's IP>:8787` on the desk under Settings →
-Relay server. The companion learns the address from the pairing code. Plain
+Away from home. If the phones are already paired, pair them again. The companion learns the address from the pairing code. Plain
 http is accepted only for addresses on a local network.
 
 ## Host it on a Linux server

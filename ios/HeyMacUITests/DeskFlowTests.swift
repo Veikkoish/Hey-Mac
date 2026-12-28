@@ -273,6 +273,20 @@ final class DeskFlowTests: AppFlow {
         see(text("No alarms."))
     }
 
+    /// Nobody stops the timer. The desk gives up, and needs its name again before it listens to the room.
+    func testNobodyAnswersTheTimer() {
+        launch("fresh,desk,impatient", ["HEYMAC_SAY": "Hey Mac, set a tea timer for five seconds|add milk to my shopping list|Hey Mac, what's on my shopping list?"])
+        tap(item("advance"))
+        see(text("Tea finished"), 20)
+        see(text("I rang for 20 minutes and then stopped."), 25)
+        shot("Desk gave up ringing")
+        // Without the wake phrase, so this isn't for the desk.
+        item("advance").tap()
+        Thread.sleep(forTimeInterval: 2)
+        item("advance").tap()
+        see(text("empty"))
+    }
+
     /// Without notifications an alarm still rings in the open app, and the desk says that's all it can do.
     func testAlarmWithoutNotifications() {
         launch("fresh,desk,denied", ["HEYMAC_SAY": "Hey Mac, wake me on weekdays at 6:15"])

@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
         if Launch.scenario != nil { return }
         #endif
         link.setActive(active)
+        // A full iPhone may have room again.
+        if !chats.isSaved { chats.save() }
         if active { Task { await refreshNotifications() } }
     }
 

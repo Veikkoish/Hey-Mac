@@ -6,8 +6,7 @@ from [hardware/Exports](../hardware/Exports).
 ![The thirteen parts with their sizes](hardware/parts.png)
 
 **How sure this is:** sizes and fits below are measured from the STL files. Lines
-marked **check** are inferred from the shapes or from the
-[closing animation](../hardware/Renders/closing.mp4), and need confirming on a
+marked **check** are inferred from the shapes, and need confirming on a
 real build before anyone else relies on them.
 
 ## Which iPhone fits
@@ -80,5 +79,5 @@ nozzle:
 
 ## Changing the parts
 
-The source is `hardware/mac.blend`. After exporting new STL files, redraw the
+The Blender source isn't in this repository yet, only the STL files are. After changing them, redraw the
 picture above with `python3 docs/hardware/draw_parts.py`.

@@ -104,7 +104,7 @@ struct DeskSetup: View {
     private var microphone: some View {
         DeskPage(title: "Let \(Brand.name) hear you", back: back) {
             Text("iOS will ask twice: for the microphone, and for speech recognition to turn your words into text.").font(.title3)
-            Text("It listens for “\(Brand.name)” while the app is open. Only what follows is sent for an answer. If this iPhone can't recognize speech by itself, Apple receives the audio, also while it waits.").font(.body)
+            Text("It listens for “\(Brand.name)” while the app is open. What follows, and what it hears for 45 seconds after an answer, can be sent for an answer. If this iPhone can't recognize speech by itself, Apple receives the audio, also while it waits.").font(.body)
             HStack(spacing: 12) {
                 Button("Not now") { go(.ready) }.buttonStyle(DeskButton())
                 Button("Continue") {
@@ -127,7 +127,7 @@ struct DeskSetup: View {
                     if !settings.claudeReady { Text("Claude isn't connected. Timers and places work.").font(.title3) }
                     Button("Start") { settings.isSetUp = true }.buttonStyle(DeskButton(main: true)).accessibilityIdentifier("start")
                 } else {
-                    Text(access == .unasked ? "It needs the microphone and speech recognition to answer or set timers." : "Turn on Microphone and Speech Recognition for \(Brand.name) in iPhone Settings.").font(.title3)
+                    Text(access == .unasked ? "It needs the microphone and speech recognition to answer or set timers." : "Turn on \(access == .noSpeech ? "Speech Recognition" : "Microphone") for \(Brand.name) in iPhone Settings.").font(.title3)
                     if access == .unasked {
                         Button("Turn on") { Task { access = await MicrophoneAccess.ask() } }.buttonStyle(DeskButton(main: true))
                     } else { SystemSettingsButton() }
@@ -335,6 +335,7 @@ struct DeskPairing: View {
                         Text(received ? "The key is saved. Turn on Claude in Settings to use it."
                              : app.keyAnswer == .missing ? "That iPhone has no Claude key yet. Add one there or here."
                              : app.keyAnswer == .declined ? "The key was not shared."
+                             : app.keyAnswer == nil ? "To use your iPhone's key, open Settings there, tap Paired, then Share Claude key."
                              : "Answer the question about your Claude key on the iPhone.").font(.title3).accessibilityIdentifier("key-answer")
                         if !received && app.keyAnswer == .waiting {
                             HStack(spacing: 10) { ProgressView().tint(.white); Text("Waiting for your iPhone…").font(.headline) }

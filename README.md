@@ -21,7 +21,7 @@ iPhone XS and plug it in. Or stand any iPhone on a stand.
 | “Remember that I'm allergic to nuts” | Remembers, until you delete it |
 | “Run the good night shortcut” | Runs any Apple Shortcut you made, lights and music included ([recipes](docs/SHORTCUTS.md)) |
 | “Find a quiet café near me” | Finds places, with directions for your phone |
-| “Compare these two keyboards” | Reads the web and tells you which and why |
+| “Compare these two keyboards” | Reads the web and tells you which and why (with a Tavily key) |
 | “Send me that” | Puts the links on your everyday iPhone |
 
 Timers, alarms, lists, reminders, calendar, weather and shortcuts work without any key. For questions
@@ -35,7 +35,8 @@ and it asks before it touches your Reminders or runs a shortcut.
 ## Make one
 
 1. **Get the app running.** With Xcode 26 and iOS 18.6 or later, open
-   `ios/HeyMac.xcodeproj`, choose your iPhone and press Run. A free Apple ID is enough, but
+   `ios/HeyMac.xcodeproj`. Select the HeyMac target, then Signing & Capabilities: pick your own
+   team and change the bundle identifier to one of your own. Choose your iPhone and press Run. A free Apple ID is enough, but
    then the app has to be installed again every seven days.
 2. **Follow the setup on the phone.** It asks how you use this iPhone:
    **On my desk** is the face, **My everyday iPhone** is chat and what your desk sends.
@@ -43,7 +44,8 @@ and it asks before it touches your Reminders or runs a shortcut.
    server. To use them apart and get notifications, run the [relay](relay/README.md).
 4. **Print the shell** when you like it: [build guide](docs/BUILD.md).
 
-No iPhone at hand? `./ios/run.sh` starts it in the simulator.
+No iPhone at hand? `./ios/run.sh` starts it in an iPhone Xs simulator. Add one in Xcode first, or set
+`SIMULATOR` to the name of one you have.
 
 ## Status
 

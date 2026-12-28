@@ -112,11 +112,11 @@ struct DeskRecipients: View {
     var body: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 18, alignment: .topLeading), count: textSize.isAccessibilitySize ? 1 : 2)
         LazyVGrid(columns: columns, alignment: .leading, spacing: 9) {
-            cell("Claude by Anthropic", "Questions, recent messages, search results")
+            cell("Claude by Anthropic", "Questions, search results, memories, saved area, and calendar or lists if needed")
             cell("Apple speech recognition", "On this iPhone when it can, else at Apple")
             cell("Tavily search, optional", "Search terms, once you add a key")
             cell("OpenAI voice, optional", "Spoken replies, once you add a key")
-            cell("Apple Maps", "The place and area you search for")
+            cell("Apple Maps, Open-Meteo weather", "The place or town you ask about")
             cell("Your other iPhone", "Directly over Wi-Fi, or by a relay you set")
         }
     }

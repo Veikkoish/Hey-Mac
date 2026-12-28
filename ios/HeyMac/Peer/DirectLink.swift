@@ -233,6 +233,7 @@ final class DirectHost {
     private let arrived: (DirectWire) -> Void
     private var listener: NWListener?
     private var strangers: [ObjectIdentifier: DirectWire] = [:]
+    private var order: [ObjectIdentifier] = []
     private var again: Task<Void, Never>?
     private var isClosed = false
 
@@ -275,9 +276,12 @@ final class DirectHost {
 
     private func admit(_ connection: NWConnection) {
         // Nobody unproven gets to hold more than a few connections, or for long.
-        guard strangers.count < 8 else { connection.cancel(); return }
+        // The oldest makes room, so silent ones can't keep the companion out.
+        order.removeAll { strangers[$0] == nil }
+        if strangers.count >= 8, let oldest = order.first, let old = strangers.removeValue(forKey: oldest) { old.close() }
         let wire = DirectWire(connection), id = ObjectIdentifier(wire)
         strangers[id] = wire
+        order.append(id)
         wire.open(within: 5) { [weak self] result in
             guard let self, strangers.removeValue(forKey: id) != nil else { return }
             if case .success = result, !isClosed { arrived(wire) } else { wire.close() }

@@ -11,7 +11,10 @@ nonisolated enum SpokenDays {
         let before = strict ? "(?:every|on|each) " : "(?:every|on|each)? ?"
         let day = names.joined(separator: "|")
         // “Monday to Friday”, round the end of the week if need be.
-        if let range = rest.range(of: " (?:(?:every|from|on|each) )?(?:\(day))s? ?(?:to|through|thru|until|till|-|–) ?(?:\(day))s?(?= )", options: options) {
+        // “The Friday to Monday trip” is a thing, too.
+        let span = "(?:\(day))s? ?(?:to|through|thru|until|till|-|–) ?(?:\(day))s?"
+        let spans = strict ? " (?:every|from|on|each) \(span)(?= )| \(span)(?= (?:at|by) | $)" : " (?:(?:every|from|on|each) )?\(span)(?= )"
+        if let range = rest.range(of: spans, options: options) {
             let part = rest[range].lowercased()
             let ends = names.indices.compactMap { index in part.range(of: names[index]).map { (index, $0.lowerBound) } }.sorted { $0.1 < $1.1 }.map(\.0)
             guard ends.count == 2 else { return [] }

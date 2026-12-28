@@ -34,7 +34,8 @@ new one to `catalog` and `perform` in `Abilities.swift`, and its sentences to
 
 ### 1. Open in Xcode
 
-Open `HeyMac.xcodeproj`. Nothing else to configure.
+Open `HeyMac.xcodeproj`. The simulator needs nothing else. For a real iPhone, pick your own team and bundle
+identifier under Signing & Capabilities.
 
 ### 2. Keys
 

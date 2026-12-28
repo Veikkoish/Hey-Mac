@@ -15,6 +15,7 @@ address and have it checked before an App Store release.
 | OpenAI | The text of each spoken reply | Only if you added an OpenAI key |
 | Apple speech recognition | Audio, if this iPhone can't recognize your language by itself | On the desk, while it listens |
 | Apple Maps | The place and area you search for | When you ask for a place |
+| Apple location services | Your position | When you ask for something “near me” without a saved area, and allow location |
 | Open-Meteo | The name of the town and its rounded coordinates | When you ask for the weather or a briefing with a saved area |
 | Apple Shortcuts | The name of a shortcut | When you ask for one and confirm it on screen |
 | Your other iPhone | What the desk sends you, and your Claude key if you share it | Only when they are paired. Directly over your Wi-Fi, encrypted |
@@ -22,13 +23,16 @@ address and have it checked before an App Store release.
 | Apple push service | “Your desk sent something” or “A timer on your desk finished”, plus the encrypted message | Only if you turn on notifications |
 
 These companies handle what they receive under their own terms, on the accounts
-your keys belong to. Your location stays on the phone. If you allow it, the app
-looks up your neighborhood's name once and searches with that name.
+your keys belong to. If you allow location, a “near me” search with no
+saved area sends your position to Apple once, to get the neighborhood's name. Only that
+name is used after that, and no other service gets your position.
 
 ## The microphone
 
 In desk mode the app listens for “Hey Mac” while it is open and not muted. What
-is said before the phrase is not sent to Claude and not kept. It never
+is said before the phrase is not sent to Claude and not kept. After an answer the
+conversation stays open for 45 seconds. Whatever it hears then, from anyone in the room,
+counts as a follow-up and may go to Claude. “Thanks” or Mute ends it. It never
 listens in the background or in companion mode.
 
 ## Calendar, reminders and memory
@@ -71,7 +75,10 @@ own server logs. If you use someone else's, ask them.
 - Chats and items from the desk, in the companion's app storage, protected
   while the phone is locked after a restart.
 - What you asked it to remember, and your lists.
-- Timers, the saved area and settings.
+- Timers, alarms, the saved area and settings.
+
+Apart from the keys, these are part of your iPhone's backup if you have one. Deleting them in
+the app doesn't change backups that already exist.
 
 Desk conversations are never saved. They end 45 seconds after you stop talking.
 

@@ -11,6 +11,10 @@ the app has scripted answers for every state.
 ./ios/run.sh
 ```
 
+This needs an iPhone Xs simulator, or `SIMULATOR` set to the name of one you have.
+The UI tests need one on iOS 18.6, and FFmpeg unless you set `TEST_VIDEO=off`. The relay
+checks need Node 22 or newer.
+
 [ios/README.md](ios/README.md) explains the launch options and every test script.
 
 ## Where things go
@@ -21,7 +25,7 @@ the app has scripted answers for every state.
 - **A new brain** (another AI provider, your own agent): implement `Brain`
   in `ios/HeyMac/Brain`. Views never know which one is answering.
 - **Words and expressions**: read [docs/CHARACTER.md](docs/CHARACTER.md) first.
-- **The shell**: `hardware/mac.blend`, then export the STL files.
+- **The shell**: the STL files in `hardware/Exports`. The Blender source isn't published yet.
 
 ## Rules that keep it trustworthy
 

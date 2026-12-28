@@ -5,8 +5,8 @@ enum AlarmAction {
 
     init?(_ phrase: String) {
         let words = phrase.lowercased().replacingOccurrences(of: "’", with: "'").trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
-        if words.range(of: "^(?:(?:please|okay|ok|hey|yes|alright)[, ]+)*(?:(?:stop|turn off|shut off|cancel|dismiss|silence)(?:[, ]+stop)*(?: (?:it|that|ringing|(?:(?:the|my) )?(?:alarm|timer|noise)))?|turn (?:it|that|(?:the|my) (?:alarm|timer|noise)) off|(?:alarm|timer) off|that's enough|i'm (?:up|awake))(?: now)?(?: please)?$", options: .regularExpression) != nil { self = .dismiss; return }
-        if words.range(of: "^(?:please )?snooze\\b", options: .regularExpression) != nil { self = .restart; return }
+        if words.range(of: "^(?:(?:please|okay|ok|hey|yes|alright)[, ]+)*(?:(?:stop|turn off|shut off|cancel|dismiss|silence)(?:[, ]+stop)*(?: (?:it|that|ringing|beeping|(?:(?:the|my) )?(?:alarm|timer|noise)))?|turn (?:it|that|(?:the|my) (?:alarm|timer|noise)) off|(?:alarm|timer) off|that's enough|make it stop|i'm (?:up|awake))(?: now)?(?: please)?$", options: .regularExpression) != nil { self = .dismiss; return }
+        if words.range(of: "^(?:(?:please|okay|ok|hey)[, ]+)*snooze(?: it| the alarm)?(?: now)?(?: please)?$", options: .regularExpression) != nil { self = .restart; return }
         switch words {
         case "okay", "ok", "thanks", "thank you", "shut up", "enough", "be quiet", "quiet": self = .dismiss
         case "good morning": self = .dismiss

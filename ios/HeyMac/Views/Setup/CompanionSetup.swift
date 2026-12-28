@@ -16,7 +16,7 @@ struct CompanionSetup: View {
             } actions: {
                 Button("Allow sending to Claude") { settings.allowsClaude = true; path = [.key] }
                     .buttonStyle(MainButton()).accessibilityIdentifier("allow")
-                Button("Not now") { settings.allowsClaude = false; path = [.second] }.buttonStyle(QuietButton())
+                Button("Not now") { settings.allowsClaude = false; if link.isPaired { finish() } else { path = [.second] } }.buttonStyle(QuietButton())
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) {
                 Button("Back", systemImage: "chevron.left") { settings.role = nil }.labelStyle(.titleAndIcon)
@@ -29,8 +29,8 @@ struct CompanionSetup: View {
                 }
             }
         }
-        // A link opened during setup pairs in its own sheet. Nothing is left to ask after that.
-        .onChange(of: app.offer) { _, offer in if offer == nil && link.isPaired { finish() } }
+        // A link opened during setup pairs in its own sheet. After the first page, nothing is left to ask.
+        .onChange(of: app.offer) { _, offer in if offer == nil && link.isPaired && !path.isEmpty { finish() } }
     }
 
     private var keyPage: some View {
@@ -131,6 +131,7 @@ private struct ConnectPage: View {
         } actions: {
             Button { connect(offer) } label: { if connecting { ProgressView().tint(.white) } else { Text(problem == nil ? "Pair" : "Try again") } }
                 .buttonStyle(MainButton()).disabled(connecting).accessibilityIdentifier("confirm-pair")
+            if problem != nil { Button("Scan a new code") { confirming = nil; problem = nil }.buttonStyle(QuietButton()).disabled(connecting) }
             Button("Cancel", action: skip).buttonStyle(QuietButton()).disabled(connecting)
         }
     }

@@ -30,6 +30,7 @@ power connection and room noise. Mark each check pass, fail or untested.
 | Repeating reminder | “Remind me to stretch every weekday at three.” | Right days in the Reminders app, it repeats after being ticked off, and the second one also alerts. |
 | Heat | Run a full day in the closed shell, on charge. | Warm at most. If iOS reports heat, the face holds still and the screen dims. |
 | App expiry | Settings → About, installed from Xcode. | “Works until” shows a date a week or a year ahead. If the row is missing, iOS hides it and the warning can't work. |
+| Nobody home | Set a timer for 30 seconds and leave it for 20 minutes. | It stops, says so, dims at night, and only reacts to “Hey Mac”. |
 | Undo | “Set a tea timer for five minutes”, “no, ten”, “undo that”. | Heard correctly without the wake phrase, and the timer is gone at the end. |
 
 ## Two iPhones

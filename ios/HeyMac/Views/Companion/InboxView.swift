@@ -23,7 +23,7 @@ struct InboxView: View {
         }
         .sheet(isPresented: $pairing) { PairSheet() }
         .onAppear { markRead() }
-        .onChange(of: store.items.count) { if app.tab == .inbox { markRead() } }
+        .onChange(of: store.items.map(\.id)) { if app.tab == .inbox { markRead() } }
         .onChange(of: app.tab) { if app.tab == .inbox { markRead() } }
     }
 

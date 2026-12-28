@@ -20,6 +20,8 @@ struct ListsView: View {
         lists = keepsakes.lists
     }
 
+    @State private var refused: String?
+
     private var peerName: String? {
         #if DEBUG
         if Launch.has("store") { return "Desk" }
@@ -55,6 +57,7 @@ struct ListsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("New list") { newName = ""; naming = true } }
             }
+            .alert(refused ?? "", isPresented: Binding { refused != nil } set: { if !$0 { refused = nil } }) {}
             .alert("New list", isPresented: $naming) {
                 TextField("Name, such as packing", text: $newName)
                 Button("Create") {
@@ -101,7 +104,9 @@ struct ListsView: View {
     private func add(_ name: String) {
         let text = (drafts[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        _ = keepsakes.add(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }, to: name)
+        let reply = keepsakes.add(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }, to: name)
+        // Keep the words if there was no room for them.
+        guard !reply.hasPrefix("That list is full"), lists.isSaved else { refused = reply; return }
         drafts[name] = ""
         // Ready for the next one.
         typing = name

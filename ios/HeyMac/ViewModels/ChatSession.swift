@@ -96,7 +96,9 @@ final class ChatSession: ObservableObject {
     }
 
     private func answer(_ text: String) async {
-        if pendingPlace == nil, let command = AbilityCommand(text) {
+        // Also while it waits for a town. No town sounds like a command.
+        if let command = AbilityCommand(text) {
+            pendingPlace = nil
             let gate = Gate()
             turn = BrainTurn(events: AsyncThrowingStream { $0.finish() }, cancel: { Task { await gate.close() } },
                              decide: { id, allow in Task { await gate.open(id, allow) } })

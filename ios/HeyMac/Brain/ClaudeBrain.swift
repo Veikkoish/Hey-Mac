@@ -67,7 +67,7 @@ final class ClaudeBrain: Brain {
         case ClaudeError.api(let status, let type, let message):
             if status == 401 || status == 403 || type == "authentication_error" { return BrainError.badKey }
             if status == 402 || type == "billing_error" || message.localizedCaseInsensitiveContains("credit balance") { return BrainError.noCredit }
-            if status == 429 || status >= 500 || type == "overloaded_error" { return BrainError.busy }
+            if status == 429 || status >= 500 || ["overloaded_error", "rate_limit_error", "api_error"].contains(type) { return BrainError.busy }
             return BrainError.unverified
         default: return BrainError.unverified
         }

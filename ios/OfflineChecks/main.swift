@@ -419,6 +419,7 @@ for (text, want) in [
     ("Set a 7 am alarm", "7:0 [] +1020"), ("Set a seven o'clock alarm", "7:0 [] +1020"), ("Set an alarm for ten minutes", "14:10 [] +10"), ("Wake me at 19:15", "19:15 [] +315"),
     ("Wake me every Monday to Friday at 7", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me Monday through Friday at 7", "7:0 [2, 3, 4, 5, 6] +1020"), ("Wake me Friday to Monday at 9", "9:0 [1, 2, 6, 7] +1140"),
     ("Wake me tomorrow at 20 to 7", "6:40 [] +1000"), ("Wake me tomorrow at 15 past 6", "6:15 [] +975"), ("Set a work alarm for 7", "7:0 [] +1020"), ("Set an evening alarm for 7", "19:0 [] +300"),
+    ("Wake me every Friday night at 12:30", "0:30 [7] +2070"), ("Set a Saturday and Sunday alarm for 9", "nil"), ("Set a day after tomorrow alarm for 7", "nil"), ("Set a pm alarm for 7", "nil"),
     ("Wake me at half past twelve", "12:30 [] +1350"), ("Wake me at 630", "6:30 [] +990"), ("Wake me every Sunday night at 11", "23:0 [1] +4860"),
     ("Wake me at five", "5:0 [] +900"), ("Wake me at 3", "3:0 [] +780")
 ] { precondition(wake(text) == want, "\(text) → \(wake(text)), wanted \(want)") }
@@ -472,9 +473,11 @@ let pasta = LastChange(kind: .timer("pasta")) {}
 precondition(pasta.corrected("fifteen minutes", isExplicit: false) == "set a pasta timer for fifteen minutes" && pasta.corrected("eleven", isExplicit: true) == "set a pasta timer for eleven minutes" && pasta.corrected("that's fine", isExplicit: false) == nil)
 precondition(LastChange(kind: .alarm(WakeAlarm(hour: 7, minute: 0, days: Set(2...6), next: Date()))) {}.corrected("eight", isExplicit: false) == "wake me on weekdays at eight")
 precondition(AbilityCommand("Remind me to write the daily report tomorrow at 9", now: noon) == nil, "Not a daily reminder")
+precondition(AbilityCommand("Remind me to book the Friday to Monday trip tomorrow at 9", now: noon) == nil, "A trip, not a plan for four days")
 let evening = LastChange(kind: .alarm(WakeAlarm(hour: 17, minute: 0, days: [], next: Calendar.current.date(byAdding: .day, value: 1, to: Date())!))) {}
+precondition(evening.corrected("friday at eight", isExplicit: true) == "wake me friday at eight pm", "\(String(describing: evening.corrected("friday at eight", isExplicit: true)))")
 precondition(evening.corrected("six", isExplicit: false) == "wake me tomorrow at six pm" && evening.corrected("i like it", isExplicit: false) == nil, "\(String(describing: evening.corrected("six", isExplicit: false))) \(String(describing: evening.corrected("i like it", isExplicit: false)))")
-precondition(["stop the alarm", "Turn off the alarm.", "turn it off", "stop it", "stop", "stop alarm", "okay stop", "stop stop", "alarm off", "that's enough", "I'm awake now", "stop ringing"].allSatisfy { AlarmAction($0) == .dismiss } && AlarmAction("turn left") == nil && AlarmAction("snooze please") == .restart)
+precondition(["stop the alarm", "Turn off the alarm.", "turn it off", "stop it", "stop", "stop alarm", "okay stop", "stop stop", "alarm off", "that's enough", "I'm awake now", "stop ringing"].allSatisfy { AlarmAction($0) == .dismiss } && AlarmAction("turn left") == nil && AlarmAction("snooze please") == .restart && AlarmAction("snooze no stop") == nil && AlarmAction("make it stop") == .dismiss)
 precondition(LastChange(kind: .list("shopping")) {}.corrected("oat milk", isExplicit: true) == "add oat milk to my shopping list" && LastChange(kind: .list("shopping")) {}.corrected("thanks", isExplicit: false) == nil)
 let pantry = Keepsakes(folder: nil)
 _ = pantry.add(["rice", "milk"], to: "shopping")

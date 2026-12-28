@@ -89,6 +89,9 @@ class AssistantViewModel: ObservableObject {
         guard !due.isEmpty else { return }
         finished.append(contentsOf: due)
         ringsUntil = Date().addingTimeInterval(20 * 60)
+        #if DEBUG
+        if Launch.has("impatient") { ringsUntil = Date().addingTimeInterval(6) }
+        #endif
         // Hours-old timers from a closed app would only confuse the other phone.
         for timer in due where !timer.isAlarm && timer.date.timeIntervalSinceNow > -120 && link.isPaired {
             Task { await link.send(.item(DeskItem(kind: .timer, title: timer.name == "timer" ? "Timer finished" : "\(timer.name.capitalized) timer finished", text: "", links: [], date: timer.date))) }
@@ -119,6 +122,8 @@ class AssistantViewModel: ObservableObject {
                     // Or the desk would wait for “stop” all day, bright and deaf.
                     self.missedAlarm = "I rang for 20 minutes and then stopped."
                     self.finished = []
+                    // Nobody is here to talk to. Without this the next voice in the room would count as an answer.
+                    self.endSession()
                     self.error = self.missedAlarm
                     return
                 }
