@@ -245,8 +245,10 @@ actor ClaudeAPIClient {
                 throw ClaudeError.tooManyToolRounds
             } catch {
                 // Don't report a failure for something that was done.
-                if !Task.isCancelled, !(error is CancellationError), !did.isEmpty {
-                    continuation.yield(.complete(did.joined(separator: " "), nil))
+                // Only what really changed. The rest was meant for Claude.
+                let done = did.filter { $0.range(of: #"^(?:Added |I'll remind you|Running |Got it\.)| (?:is|are) off your "#, options: .regularExpression) != nil }
+                if !Task.isCancelled, !(error is CancellationError), !done.isEmpty {
+                    continuation.yield(.complete(done.joined(separator: " "), nil))
                     continuation.finish()
                 } else { continuation.finish(throwing: error) }
             }

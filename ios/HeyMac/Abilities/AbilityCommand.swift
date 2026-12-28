@@ -22,6 +22,7 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)^(?:(?:please|can you|could you|would you|will you) )+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i),? please$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\bto do(?=(?:'s)? list\b)"#, with: "to-do", options: .regularExpression)
         func match(_ pattern: String) -> [String]? {
             guard let regex = try? NSRegularExpression(pattern: "^(?:" + pattern + ")$", options: .caseInsensitive),
                   let m = regex.firstMatch(in: plain, range: NSRange(plain.startIndex..., in: plain)) else { return nil }
@@ -34,7 +35,7 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
         if match("what time is it|\(what) the time|tell me the time") != nil { self = .time }
         else if match("what day is it|\(what) (?:the date|today's date|the day)(?: today)?|what day is it today") != nil { self = .date }
         else if match("(?:good morning|good afternoon|good evening|(?:give me )?(?:my |the |a )?(?:morning |daily |evening )?briefing|brief me|(?:what does|how does) my day look(?: like)?|\(what) my day(?: look)? like)(?:,? hey mac)?") != nil { self = .brief }
-        else if let p = match("(?:\(what)|how's|how is) the (?:weather|forecast)(?: like)?(?: (today|tomorrow))?(?: (?:in|for) (?!today|tomorrow)(.+?))?(?: (today|tomorrow)(?: (?:morning|afternoon|evening))?)?") {
+        else if let p = match("(?:\(what)|how's|how is) the (?:weather|forecast)(?: like)?(?: (today|tomorrow))?(?: (?:in|for) (?!today|tomorrow)(.+?))?(?: (today|tomorrow)(?: (?:morning|afternoon|evening))?)?(?: right now| now| currently| outside)?") {
             // Only today and tomorrow. The rest of the week is a question for a brain.
             guard p[1].range(of: #"(?i)\b(?:on|this|next|weekend|week|month|morning|afternoon|evening|tonight|\w+day|january|february|march|april|may|june|july|august|september|october|november|december)\b"#, options: .regularExpression) == nil else { return nil }
             self = .weather(place: p[1].isEmpty ? nil : p[1], tomorrow: (p[0] + p[2]).lowercased() == "tomorrow")
@@ -60,7 +61,8 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
         } else if let p = match("(?:add|put) (.+) (?:to|on) " + list) {
             // “Add ten minutes to the pasta list” is somebody else's problem.
             self = .listAdd(name(p[1]), Self.items(p[0]))
-        } else if let p = match("(?:remove|delete|take|cross|tick|check) (.+?) (?:from|off of|off) " + list) { self = .listRemove(name(p[1]), Self.items(p[0])) }
+        } else if let p = match("(?:remove|delete|take|cross|tick|check) (?:everything|it all) (?:from|off of|off) " + list) { self = .listClear(name(p[0])) }
+        else if let p = match("(?:remove|delete|take|(?:cross|tick|check)(?: off)?) (.+?) (?:from|off of|off) " + list) { self = .listRemove(name(p[1]), Self.items(p[0])) }
         else if let p = match("(?:\(what) (?:on|in)|read(?: me)?|show(?: me)?|check) " + list) { self = .listRead(name(p[0])) }
         else if let p = match("(?:clear|empty|delete) " + list) { self = .listClear(name(p[0])) }
         else if match("what do you (?:remember|know)(?: about me)?|what have you remembered") != nil { self = .recall }

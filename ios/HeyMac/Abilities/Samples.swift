@@ -13,7 +13,7 @@ final class SampleAgenda: Agenda {
         return answer
     }
     func events(tomorrow: Bool) throws -> [AgendaEvent] {
-        let start = Calendar.current.date(bySettingHour: tomorrow ? 9 : 23, minute: 30, second: 0, of: Date())!
+        let start = Calendar.current.date(bySettingHour: tomorrow ? 9 : 23, minute: 30, second: 0, of: Date().addingTimeInterval(tomorrow ? 86400 : 0))!
         return [AgendaEvent(title: tomorrow ? "Dentist" : "Call Aino", start: start, end: start.addingTimeInterval(1200), allDay: false)]
     }
     func next() throws -> AgendaEvent? { try events(tomorrow: true).first }

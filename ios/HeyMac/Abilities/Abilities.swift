@@ -138,10 +138,10 @@ final class Abilities {
         case .events(let tomorrow):
             if let missing = await missing(.calendar, approve) { return missing }
             guard let events = try? agenda.events(tomorrow: tomorrow) else { return "I couldn't read your calendar." }
-            return Self.speak(events, tomorrow: tomorrow)
+            return Self.speak(events, tomorrow: tomorrow, now: now())
         case .nextEvent:
             if let missing = await missing(.calendar, approve) { return missing }
-            guard let event = try? agenda.next() else { return "Nothing in the next two weeks." }
+            guard let event = try? agenda.next() else { return "Nothing with a set time in the next two weeks." }
             return "\(event.title), \(Self.moment(event.start, now: now()))."
         case .reminders:
             if let missing = await missing(.reminders, approve) { return missing }
@@ -199,7 +199,7 @@ final class Abilities {
     func briefing() async -> String {
         var parts = [Persona.greeting(now())]
         if let area = area(), let report = try? await weather.report(area, tomorrow: false) { parts.append(report.spoken(tomorrow: false)) }
-        if agenda.access(.calendar) == .granted, let events = try? agenda.events(tomorrow: false) { parts.append(Self.speak(events, tomorrow: false)) }
+        if agenda.access(.calendar) == .granted, let events = try? agenda.events(tomorrow: false) { parts.append(Self.speak(events, tomorrow: false, now: now())) }
         if agenda.access(.reminders) == .granted, let items = try? await agenda.reminders(), !items.isEmpty {
             parts.append(items.count == 1 ? "One reminder: \(items[0].title)." : "\(items.count) reminders, first \(items[0].title).")
         }
@@ -220,10 +220,12 @@ final class Abilities {
         return "on \(date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_US")).weekday(.wide).month(.wide).day())) at \(clock(date))"
     }
 
-    static func speak(_ events: [AgendaEvent], tomorrow: Bool) -> String {
+    static func speak(_ events: [AgendaEvent], tomorrow: Bool, now: Date = Date()) -> String {
         let day = tomorrow ? "tomorrow" : "today"
         guard !events.isEmpty else { return tomorrow ? "Nothing on the calendar tomorrow." : "Nothing left on the calendar today." }
-        let said = events.prefix(3).map { $0.allDay ? "\($0.title) all day" : "\($0.title) at \(clock($0.start))" }
+        let today = Calendar.current.startOfDay(for: now)
+        let from = tomorrow ? Calendar.current.date(byAdding: .day, value: 1, to: today) ?? today : today
+        let said = events.prefix(3).map { $0.allDay || ($0.start < from && $0.end >= from.addingTimeInterval(86400)) ? "\($0.title) all day" : $0.start < from ? "\($0.title) until \(clock($0.end))" : "\($0.title) at \(clock($0.start))" }
         let rest = events.count > 3 ? ", and \(events.count - 3) more" : ""
         return "\(day.capitalizedFirst): \(rest.isEmpty ? Keepsakes.spoken(said) : said.joined(separator: ", "))\(rest)."
     }

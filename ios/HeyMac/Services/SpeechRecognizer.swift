@@ -224,6 +224,12 @@ class SpeechRecognizer: ObservableObject {
         guard trimmed != lastTranscript else { return }
         lastTranscript = trimmed
         silenceTask?.cancel()
+        // A television never pauses. Don't wait for it all evening.
+        // Someone who says the name gets the full time from there.
+        let isCalled = trimmed.range(of: #"(?i)\bhey,? mac\b"#, options: .regularExpression) != nil
+        if began == nil || (isCalled && !wasCalled) { began = Date() }
+        wasCalled = isCalled
+        if let began, began.timeIntervalSinceNow < -30 { finalizeUtterance(trimmed); return }
         let delay = endsWithSentencePunctuation(trimmed) ? 0.8 : silenceTimeout
         silenceTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
@@ -262,7 +268,12 @@ class SpeechRecognizer: ObservableObject {
         }
     }
 
+    private var began: Date?
+    private var wasCalled = false
+
     private func tearDownRecognitionSession(resetAudioSession: Bool) {
+        began = nil
+        wasCalled = false
         silenceTask?.cancel()
         silenceTask = nil
         generation += 1

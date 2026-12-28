@@ -14,7 +14,8 @@ struct AlarmNotifications: AlarmAlerts {
         content.sound = .default
         do {
             if alarm.days.isEmpty {
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, alarm.next.timeIntervalSinceNow), repeats: false)
+                let trigger: UNNotificationTrigger = alarm.wall.map { UNCalendarNotificationTrigger(dateMatching: $0, repeats: false) }
+                    ?? UNTimeIntervalNotificationTrigger(timeInterval: max(1, alarm.next.timeIntervalSinceNow), repeats: false)
                 try await center.add(UNNotificationRequest(identifier: ids(alarm)[0], content: content, trigger: trigger))
             } else {
                 for day in alarm.days {

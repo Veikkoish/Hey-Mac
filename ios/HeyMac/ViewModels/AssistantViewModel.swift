@@ -51,6 +51,7 @@ class AssistantViewModel: ObservableObject {
     private func watchTimers() {
         timers.changed = { [weak self] dates in self?.scheduleExpiry(dates) }
         alarms.changed = { [weak self] in if let self { self.alarmItems = self.alarms.items; self.scheduleExpiry(self.timers.deadlines) } }
+        alarms.realign()
         alarmItems = alarms.items
         for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
             NotificationCenter.default.publisher(for: name).receive(on: RunLoop.main).sink { [weak self] _ in self?.alarms.realign() }.store(in: &cancellables)
@@ -73,7 +74,9 @@ class AssistantViewModel: ObservableObject {
     func timerVisibility(_ visible: Bool) {
         foreground = visible
         if visible {
+            alarms.realign()
             checkTimers()
+            Task { await alarms.reschedule() }
             scheduleExpiry(timers.deadlines)
             if !finished.isEmpty { ring() }
         } else {
@@ -801,7 +804,7 @@ class AssistantViewModel: ObservableObject {
             if generation == turnGeneration { await processResponse(reply, timer: true) }
             return
         }
-        if let command = TimerCommand(request.question) {
+        if let command = TimerCommand(request.question), !command.isStray(request.question, timers.deadlines) {
             let generation = turnGeneration
             checkTimers()
             guard generation == turnGeneration else { return }

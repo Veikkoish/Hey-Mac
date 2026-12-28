@@ -6,6 +6,11 @@ final class TimerChime {
 
     func start() {
         guard player?.isPlaying != true else { return }
+        #if os(iOS)
+        // Without listening, the session would still obey the silent switch.
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playAndRecord { try? session.setCategory(.playback) }
+        #endif
         let wav = Self.wave
         player = try? AVAudioPlayer(data: wav)
         #if DEBUG

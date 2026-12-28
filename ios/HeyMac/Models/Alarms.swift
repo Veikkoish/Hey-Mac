@@ -8,6 +8,8 @@ nonisolated struct WakeAlarm: Codable, Identifiable, Equatable, Sendable {
     /// Calendar weekdays, 1 is Sunday. Empty rings once.
     let days: Set<Int>
     var next: Date
+    /// Day and time on the clock, for one that rings once. “In an hour” has none, it keeps its moment.
+    var wall: DateComponents?
 
     static func next(_ hour: Int, _ minute: Int, _ days: Set<Int>, after now: Date, _ calendar: Calendar = .current) -> Date? {
         let wanted = days.isEmpty ? [nil] : days.map(Optional.some)
@@ -144,11 +146,21 @@ final class Alarms {
     }
 
     /// The clock or the time zone changed. Seven stays seven.
-    func realign(now: Date = Date()) {
-        for alarm in items where !alarm.days.isEmpty && alarm.next > now {
-            guard let next = WakeAlarm.next(alarm.hour, alarm.minute, alarm.days, after: now), next != alarm.next,
-                  let index = items.firstIndex(where: { $0.id == alarm.id }) else { continue }
-            items[index].next = next
+    func realign(now: Date = Date(), calendar: Calendar = .current) {
+        for index in items.indices {
+            var alarm = items[index]
+            let moved = calendar.component(.hour, from: alarm.next) != alarm.hour || calendar.component(.minute, from: alarm.next) != alarm.minute
+            if let wall = alarm.wall { alarm.next = calendar.date(from: wall) ?? alarm.next }
+            else if !alarm.days.isEmpty, alarm.next > now || moved { alarm.next = WakeAlarm.next(alarm.hour, alarm.minute, alarm.days, after: now, calendar) ?? alarm.next }
+            if alarm != items[index] { items[index] = alarm }
+        }
+    }
+
+    /// Notifications may have been turned on since. The same ones replace each other.
+    func reschedule(now: Date = Date()) async {
+        for alarm in items where alarm.next > now {
+            _ = await alerts.set(alarm)
+            if !items.contains(where: { $0.id == alarm.id }) { alerts.remove(alarm) }
         }
     }
 
@@ -202,7 +214,10 @@ final class Alarms {
         case .set(let hour, let minute, let days, let date):
             guard items.count < 20 else { return "That's twenty alarms already. Cancel one first." }
             if let same = items.first(where: { $0.hour == hour && $0.minute == minute && $0.days == days && $0.next == date }) { return "You already have an alarm \(Self.describe(same, now))." }
-            let alarm = WakeAlarm(hour: hour, minute: minute, days: days, next: date)
+            var alarm = WakeAlarm(hour: hour, minute: minute, days: days, next: date)
+            if days.isEmpty, date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60) == 0 {
+                alarm.wall = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            }
             items.append(alarm)
             let hasBackup = await alerts.set(alarm)
             var reply = "Alarm set \(Self.describe(alarm, now))."

@@ -64,6 +64,7 @@ nonisolated struct Weather: Sendable {
     func report(_ area: String, tomorrow: Bool) async throws -> Report {
         // “Kallio, Helsinki” or “Paris, Texas”: the first part must lie in the rest. Failing that, use the town.
         let names = area.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { ["uk": "United Kingdom", "us": "United States", "usa": "United States"][$0.lowercased()] ?? $0 }
         func look(_ name: String) async throws -> [Found.Place] {
             var parts = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
             parts.queryItems = [.init(name: "name", value: name), .init(name: "count", value: "10")]
@@ -75,7 +76,8 @@ nonisolated struct Weather: Sendable {
                 [place.admin1, place.admin2, place.admin3, place.country].contains { $0?.range(of: wanted, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
             }
         }
-        if place == nil, names.count > 1 { place = try await look(names[1]).first }
+        // “TX” isn't a town.
+        if place == nil, names.count > 1, names[1].count > 2 { place = try await look(names[1]).first }
         guard let place else { throw Problem.unknownPlace }
         var parts = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
         // Two decimals is about a kilometer.

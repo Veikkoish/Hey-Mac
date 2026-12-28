@@ -323,6 +323,8 @@ expect(await say(.events(tomorrow: true), false), "Okay, your calendar stays you
 precondition(sample.access(.calendar) == .unasked && asked.count == 1)
 let dentist = await say(.events(tomorrow: true))
 precondition(dentist.hasPrefix("Tomorrow: Dentist at "), dentist)
+let shift = Calendar.current.date(bySettingHour: 22, minute: 0, second: 0, of: Date())!
+precondition(Abilities.speak([AgendaEvent(title: "Shift", start: shift, end: shift.addingTimeInterval(8 * 3600), allDay: false)], tomorrow: true).hasPrefix("Tomorrow: Shift until 6:00"))
 _ = await say(.reminders)
 expect(await say(.remind("call my mum", nil), false), "Okay, no reminder.")
 precondition(sample.added.isEmpty && asked.last?.title == "Remind you: call your mum?")
@@ -427,6 +429,28 @@ precondition(AlarmCommand("Wake me up", now: noon) == .help && AlarmCommand("Wha
 for text in ["Create a story about a smoke alarm going off", "Make up a joke about an alarm clock", "Alarm clocks are annoying, why?", "Wake me up when September ends is by which band"] {
     precondition(AlarmCommand(text, now: noon) == nil, text)
 }
+var london = Calendar(identifier: .gregorian), helsinki = Calendar(identifier: .gregorian)
+london.timeZone = TimeZone(identifier: "Europe/London")!; helsinki.timeZone = TimeZone(identifier: "Europe/Helsinki")!
+struct NoAlerts: AlarmAlerts { func set(_ alarm: WakeAlarm) async -> Bool { true }; func remove(_ alarm: WakeAlarm) {} }
+do {
+    let night = helsinki.date(from: DateComponents(year: 2027, month: 1, day: 5, hour: 22))!
+    let once = helsinki.date(from: DateComponents(year: 2027, month: 1, day: 6, hour: 7))!
+    let store = UserDefaults(suiteName: "alarms.check")!
+    let saved = [WakeAlarm(hour: 7, minute: 0, days: [], next: once, wall: DateComponents(year: 2027, month: 1, day: 6, hour: 7, minute: 0)),
+                 WakeAlarm(hour: 7, minute: 0, days: Set(1...7), next: once), WakeAlarm(hour: 7, minute: 0, days: [], next: once)]
+    store.set(try! JSONEncoder().encode(saved), forKey: "alarms.v1")
+    let alarms = Alarms(defaults: store, alerts: NoAlerts())
+    alarms.realign(now: night, calendar: london)
+    precondition(alarms.items.map { $0.next.timeIntervalSince(once) } == [7200, 7200, 0], "Seven stays seven after a flight: \(alarms.items)")
+    store.removePersistentDomain(forName: "alarms.check")
+}
+for (text, want) in [("Set a timer for half an hour", TimerCommand.start("timer", 1800)), ("Set an hour and a half timer", .start("timer", 5400)), ("Set a half hour timer", .start("timer", 1800)), ("Set a timer for two hours and a half", .start("timer", 9000)), ("Set a timer for 1,5 minutes", .help), ("Set a timer for an hour and a half", .start("timer", 5400)), ("Set another timer for 10 mins", .start("timer", 600)),
+    ("Set a 9 minute timer for the pasta", .start("pasta", 540)), ("Set an egg timer for six and a half minutes", .start("egg", 390)), ("What timers are running", .list)] {
+    precondition(TimerCommand(text) == want, "\(text) → \(String(describing: TimerCommand(text)))")
+}
+precondition(AbilityCommand("Add toothpaste to my to do list") == .listAdd("to-do", ["toothpaste"]) && AbilityCommand("Cross off eggs from the shopping list") == .listRemove("shopping", ["eggs"]), "\(String(describing: AbilityCommand("Add toothpaste to my to do list")))")
+precondition(AbilityCommand("What's the weather in Helsinki right now?") == .weather(place: "Helsinki", tomorrow: false))
+precondition(TimerCommand("How long is left on my visa")?.isStray("How long is left on my visa", [:]) == true)
 func rings(_ text: String, _ hours: Double) -> String { let now = noon.addingTimeInterval(hours * 3600); return wake(text, now) }
 precondition(rings("Wake me at 5:30", 9) == "5:30 [] +390" && rings("Wake me on weekdays at 5:30", 9).hasPrefix("5:30 [2, 3, 4, 5, 6]") && rings("Wake me tomorrow at seven", 10.5) == "7:0 [] +390")
 precondition(["Wake me tomorrow at 7 am", "Wake me tomorrow morning at 7", "Wake me at 7 tomorrow morning"].allSatisfy { rings($0, 10.5) == "7:0 [] +390" })

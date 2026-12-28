@@ -24,7 +24,10 @@ enum TimerCommand: Equatable {
         let words = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
             .replacingOccurrences(of: #"^(?:(?:please|can you|could you|would you) )+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"^(set|start) me "#, with: "$1 ", options: .regularExpression)
-            .replacingOccurrences(of: #" please$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\b(?:an|one|1) hour and a half\b"#, with: "90 minutes", options: .regularExpression)
+            .replacingOccurrences(of: #"\b(?:half an hour|(?:a )?half hour)\b"#, with: "30 minutes", options: .regularExpression)
+            .replacingOccurrences(of: #" (?:please|for me)$"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"^(set|start|make) (?:another|a new) "#, with: "$1 a ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
         func match(_ pattern: String) -> [String]? {
             guard let regex = try? NSRegularExpression(pattern: "^(?:" + pattern + ")$"),
@@ -34,33 +37,33 @@ enum TimerCommand: Equatable {
             }
         }
         func name(_ raw: String) -> String {
-            raw.replacingOccurrences(of: #"^(the |my )| timer$"#, with: "", options: .regularExpression)
+            raw.replacingOccurrences(of: #"^(an? |the |my )| timer$"#, with: "", options: .regularExpression)
         }
-        guard words.range(of: #"^(?:set|start|make|stop|cancel|delete|list|what|show|how|check|add|extend|timers?)\b"#, options: .regularExpression) != nil else { return nil }
-        if match(#"(?:list|show|what are|how long is left on) (?:my |the |all |active )*timers"#) != nil || words == "timers" {
+        guard words.range(of: #"^(?:set|start|make|stop|cancel|delete|list|read|are there|what|show|how|check|add|extend|timers?)\b"#, options: .regularExpression) != nil else { return nil }
+        if match(#"(?:list|show(?: me)?|check|read(?: me)?|what are|how long is left on) (?:my |the |all |active )*timers|what timers (?:do i have|are (?:running|active|set|on))|are there any timers(?: running| set| on)?"#) != nil || words == "timers" {
             self = .list
         } else if let parts = match(#"(?:start|set|make) (?:a |the |my )?timer for (.+)"#),
                   let seconds = Self.duration(parts[0]) {
             self = .start("timer", seconds)
         } else if let parts = match(#"(?:start|set|make) (?:a |the |my )?(.+) timer for (.+)"#),
                   let seconds = Self.duration(parts[1]) {
-            self = .start(parts[0], seconds)
+            self = .start(name(parts[0]), seconds)
         } else if let parts = match(#"(?:start|set|make) (?:a |the |my )?timer (?:for )?(.+?) (?:named|called|for) (.+)"#) {
             if let seconds = Self.duration(parts[0]) {
-                self = .start(parts[1], seconds)
+                self = .start(name(parts[1]), seconds)
             } else if let seconds = Self.duration(parts[1]) {
                 self = .start(parts[0], seconds)
             } else { self = .help }
         } else if let parts = match(#"(?:start|set|make) (?:a |the |my )?(.+?[- ](?:hours?|minutes?|seconds?))(?: (.+?))? timer(?: (?:called|named|for) (.+))?"#),
                   !parts[0].hasPrefix("-"), let seconds = Self.duration(parts[0].replacingOccurrences(of: "-", with: " ")) {
             let target = parts[1].isEmpty ? parts[2] : parts[1]
-            self = .start(target.isEmpty ? "timer" : target, seconds)
+            self = .start(target.isEmpty ? "timer" : name(target), seconds)
         } else if let parts = match(#"add (.+) to (.+)"#), let seconds = Self.duration(parts[0]) {
             self = .extend(name(parts[1]), seconds)
         } else if let parts = match(#"extend (.+) by (.+)"#), let seconds = Self.duration(parts[1]) {
             self = .extend(name(parts[0]), seconds)
         } else if let parts = match(#"(?:how (?:long|much time) (?:is )?(?:left|remaining) (?:on|for)|check) (.+)"#),
-                  words.contains("timer") || !words.hasPrefix("check ") {
+                  !words.hasPrefix("check if "), words.contains("timer") || !words.hasPrefix("check ") {
             self = .remaining(name(parts[0]))
         } else if match(#"(?:cancel|stop|delete) (?:the |my )?timer"#) != nil {
             self = .cancel("timer")
@@ -71,10 +74,25 @@ enum TimerCommand: Equatable {
         } else { return nil }
     }
 
+    /// “How long is left on my visa” names no timer: that is for a brain.
+    func isStray(_ text: String, _ running: [String: Date]) -> Bool {
+        switch self {
+        case .remaining(let name), .extend(let name, _): running[name] == nil && !text.lowercased().contains("timer")
+        default: false
+        }
+    }
+
     private static func duration(_ phrase: String) -> Int? {
         let numbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ")
         let tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ")
-        var words = phrase.replacingOccurrences(of: #"(?<=\p{L})-(?=\p{L})"#, with: " ", options: .regularExpression)
+        var spoken = phrase
+        for (from, to) in [(#",(?!\d)"#, ""), (#"\b(?:more|another) "#, ""), (#"\bmins?\b"#, "minutes"), (#"\bsecs?\b"#, "seconds"), (#"\bhrs?\b"#, "hours"),
+                           (#"\ba couple of\b"#, "two"), (#"\bhalf an hour\b"#, "30 minutes"), (#"\b(?:an|one) hour and a half\b"#, "1 hour 30 minutes"),
+                           (#"\b(?:a|one) minute and a half\b"#, "1 minute 30 seconds"), (#"(\S+) and a half minutes\b"#, "$1 minutes 30 seconds"),
+                           (#"(\S+) hours and a half\b"#, "$1 hours 30 minutes"), (#"(\S+) and a half hours\b"#, "$1 hours 30 minutes")] {
+            spoken = spoken.replacingOccurrences(of: from, with: to, options: .regularExpression)
+        }
+        var words = spoken.replacingOccurrences(of: #"(?<=\p{L})-(?=\p{L})"#, with: " ", options: .regularExpression)
             .split(separator: " ")[...]
         var total = 0
         while let number = words.popFirst() {

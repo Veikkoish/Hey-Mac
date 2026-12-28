@@ -127,7 +127,7 @@ final class Keepsakes {
         return lists.isSaved && changes.isSaved
     }
 
-    private static let unsaved = "I couldn't save that. This iPhone may be full."
+    static let unsaved = "I couldn't save that. This iPhone may be full."
 
     private static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
     static func spoken(_ items: [String]) -> String { items.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }

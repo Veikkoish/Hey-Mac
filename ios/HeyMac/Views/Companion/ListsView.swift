@@ -106,7 +106,7 @@ struct ListsView: View {
         guard !text.isEmpty else { return }
         let reply = keepsakes.add(text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }, to: name)
         // Keep the words if there was no room for them.
-        guard !reply.hasPrefix("That list is full"), lists.isSaved else { refused = reply; return }
+        guard !reply.hasPrefix("That list is full"), reply != Keepsakes.unsaved else { refused = reply; return }
         drafts[name] = ""
         // Ready for the next one.
         typing = name
