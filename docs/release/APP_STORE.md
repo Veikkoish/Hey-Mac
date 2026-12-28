@@ -82,4 +82,13 @@ Attach a key with a low spending limit, and delete it after review.
 ## Screenshots
 
 [screenshots/](screenshots) has them for the 6.9-inch size, taken from the real
-app with sample data.
+app with sample data. Suggested captions, one for each picture:
+
+1. Say “Hey Mac”. It looks up and answers.
+2. Timers you can see across the kitchen.
+3. Say it at the desk. Tick it off in the shop.
+4. The same assistant in your pocket.
+5. No manual. Just things to say.
+
+A photo of the printed Mac on a real desk would sell it better than any of these.
+Take one and put it first in the README and the video.

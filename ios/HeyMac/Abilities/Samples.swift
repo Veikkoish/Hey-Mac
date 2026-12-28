@@ -18,7 +18,7 @@ final class SampleAgenda: Agenda {
     }
     func next() throws -> AgendaEvent? { try events(tomorrow: true).first }
     func reminders() async throws -> [AgendaReminder] { [AgendaReminder(title: "Water the plants", due: nil)] + added }
-    func remind(_ what: String, at date: Date?) throws { added.append(AgendaReminder(title: what, due: date)) }
+    func remind(_ what: String, at date: Date?, every days: Set<Int>) throws { added.append(AgendaReminder(title: what, due: date)) }
 }
 
 extension Weather {

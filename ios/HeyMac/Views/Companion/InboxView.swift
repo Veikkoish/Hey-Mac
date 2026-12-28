@@ -12,10 +12,10 @@ struct InboxView: View {
             Group {
                 if store.items.isEmpty && !link.isPaired && link.endedBy == nil {
                     ContentUnavailableView {
-                        Label("Nothing paired yet", systemImage: "iphone.and.arrow.forward.inward")
+                        Label("No desk iPhone yet", systemImage: "iphone.and.arrow.forward.inward")
                     } description: {
                         Text("Set up another iPhone as your desk, then ask it to “send me that”. Links and finished timers land here.").foregroundStyle(Color.quiet)
-                    } actions: { Button("Pair desk") { pairing = true }.buttonStyle(MainButton()).frame(maxWidth: 280) }
+                    } actions: { Button("Pair desk iPhone") { pairing = true }.buttonStyle(MainButton()).frame(maxWidth: 280) }
                 } else { list }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(.systemGroupedBackground))
@@ -53,7 +53,7 @@ struct InboxView: View {
                     Text("\(name) ended the pairing").font(.headline)
                     Text("Everything it sent is still here.").foregroundStyle(Color.quiet)
                     Button("Pair again") { pairing = true }
-                } else { Button("Pair desk") { pairing = true } }
+                } else { Button("Pair desk iPhone") { pairing = true } }
             }
             if store.items.isEmpty && link.isPaired {
                 Text("Nothing yet. After a search on the desk, say “send me that”.").foregroundStyle(Color.quiet)
@@ -128,7 +128,7 @@ struct CompanionSettings: View {
                             HStack { Text(app.notifications == .authorized ? "On" : "Off"); Image(systemName: "arrow.up.right").font(.footnote) }
                         }
                         .foregroundStyle(Color(.label)) } }
-                    } else { Button("Pair desk") { pairing = true } }
+                    } else { Button("Pair desk iPhone") { pairing = true } }
                 }
                 Section("This iPhone") {
                     NavigationLink { RolePage() } label: { LabeledContent("Role", value: "Everyday iPhone") }

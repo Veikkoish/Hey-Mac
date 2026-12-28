@@ -8,7 +8,7 @@ struct ThingsToSay: View {
         ("Morning", [.init(text: "Wake me on weekdays at 6:30"), .init(text: "Good morning"), .init(text: "What's on my calendar tomorrow?", needs: "Calendar access")]),
         ("Shopping", [.init(text: "Add milk and eggs to my shopping list"), .init(text: "Undo that"), .init(text: "Find a hardware store near me")]),
         ("Out the door", [.init(text: "Do I need an umbrella today?"), .init(text: "Remind me to call Aino tomorrow at nine", needs: "Reminders access"), .init(text: "Send me that", needs: "Paired iPhone")]),
-        ("Any time", [.init(text: "Remember that I'm allergic to nuts"), .init(text: "Run the good night shortcut", needs: "A shortcut you made")])
+        ("Any time", [.init(text: "Remind me to water the plants every Friday", needs: "Reminders access"), .init(text: "Remember that I'm allergic to nuts"), .init(text: "Run the good night shortcut", needs: "A shortcut you made")])
     ]
 
     var body: some View {

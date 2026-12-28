@@ -51,7 +51,7 @@ final class ScriptedBrain: Brain {
                 } else {
                     let turn = request.history.messages.count / 2 + 1
                     try await say(request.style == .chat
-                        ? "Shakshuka takes 25 minutes. Soften an onion, add tomatoes and **spinach**, then crack in the eggs and cover.\n\nAnswer \(turn)."
+                        ? "Shakshuka takes 25 minutes. Soften an onion, add tomatoes and **spinach**, then crack in the eggs and cover." + (Launch.has("store") ? "" : "\n\nAnswer \(turn).")
                         : "Shakshuka. Twenty-five minutes, one pan.")
                 }
                 continuation.finish()

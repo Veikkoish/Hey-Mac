@@ -20,6 +20,7 @@ struct CompanionView: View {
 struct ChatsView: View {
     @ObservedObject var store: Saved<Chat>
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var settings: AppSettings
     @StateObject private var sessions = ChatSessions()
     @State private var path: [UUID] = []
     @Environment(\.dynamicTypeSize) private var textSize
@@ -58,7 +59,7 @@ struct ChatsView: View {
             VStack(spacing: 10) {
                 Text("What do you need?").font(.title2.bold()).padding(.top, 48)
                 Text("Ask anything, or start with one of these.").foregroundStyle(Color.quiet).padding(.bottom, 8)
-                ForEach(["Find cafés in Helsinki", "What can I cook with eggs and spinach?", "Write a polite reply to my landlord"], id: \.self) { idea in
+                ForEach(["Find cafés in Helsinki"] + (settings.claudeReady ? ["What can I cook with eggs and spinach?", "Write a polite reply to my landlord"] : ["What's the weather in Helsinki?", "Add milk to my shopping list"]), id: \.self) { idea in
                     Button { draft = idea } label: {
                         Text(idea).multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 16)
                             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))

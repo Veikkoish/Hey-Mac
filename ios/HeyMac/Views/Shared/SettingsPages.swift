@@ -322,7 +322,8 @@ struct ExpiryNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(whose) \(date > Date() ? "stops" : "stopped") opening \(date.formatted(.dateTime.weekday(.wide).hour().minute()))").font(.headline)
-            Text("Connect \(whose == "This app" ? "this" : "that") iPhone to Xcode and press Run again. Nothing is lost. A paid developer account makes it last a year.").font(.subheadline).foregroundStyle(Color.quiet)
+            Text("Ask whoever installed it to install it again from their Mac. Nothing is lost.").font(.subheadline).foregroundStyle(Color.quiet)
+            Text("In Xcode: connect \(whose == "This app" ? "this" : "that") iPhone and press Run. A paid developer account makes it last a year.").font(.footnote).foregroundStyle(Color.quiet)
         }
         .accessibilityElement(children: .combine).accessibilityIdentifier("expiry")
     }

@@ -27,17 +27,19 @@ final class StoreScreenshots: AppFlow {
     }
 
     func testCompanion() {
-        launch("fresh,companion,memories")
+        launch("fresh,companion,memories,store")
         tap(app.tabBars.buttons["Lists"])
         see(button("rye bread"))
         tap("rye bread")
         settle("3 lists")
         app.terminate()
         launch("fresh,companion")
-        item("composer").tap()
-        item("composer").typeText("What's the weather in Helsinki?")
-        tap(item("send"))
-        see(text("Helsinki: snow"))
+        for (question, answer) in [("Remember that I'm allergic to nuts", "allergic to nuts."), ("What's the weather in Helsinki?", "Helsinki: snow"), ("What can I cook with eggs and spinach?", "Shakshuka")] {
+            tap(item("composer"))
+            item("composer").typeText(question)
+            tap(item("send"))
+            see(text(answer))
+        }
         settle("4 chat")
         app.terminate()
         launch("fresh,companion")

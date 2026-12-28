@@ -152,7 +152,7 @@ final class PairingTests: AppFlow {
         shot("Paired desk")
         tap("Unpair")
         app.alerts.buttons["Unpair"].tap()
-        see(button("Pair desk"), 15)
+        see(button("Pair desk iPhone"), 15)
         signal("unpaired")
         tap(app.tabBars.buttons["From desk"])
         see(text("Rice timer finished"))

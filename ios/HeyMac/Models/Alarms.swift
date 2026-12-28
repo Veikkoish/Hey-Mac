@@ -56,19 +56,8 @@ nonisolated enum AlarmCommand: Equatable {
     }
 
     private static func time(_ raw: String, _ now: Date, _ calendar: Calendar) -> (hour: Int, minute: Int, days: Set<Int>, date: Date)? {
-        let names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        var rest = " " + raw + " ", days = Set<Int>()
-        for (pattern, set) in [("(?:every|on|each)? ?weekdays?", Set(2...6)), ("(?:every|on|each)? ?weekends?", [1, 7]), ("(?:every ?day|each day|daily)", Set(1...7)), ("every morning", Set(1...7))] {
-            guard let range = rest.range(of: " \(pattern)(?= )", options: .regularExpression) else { continue }
-            days = set
-            rest.replaceSubrange(range, with: pattern == "every morning" ? " in the morning" : "")
-        }
-        let day = names.joined(separator: "|")
-        if days.isEmpty, let range = rest.range(of: " (?:every|each) (?:\(day))s?(?:(?:,| and|, and)? (?:every )?(?:\(day))s?)*(?= )|(?: on)? (?:\(day))s(?:(?: and|,) (?:\(day))s)*(?= )", options: .regularExpression) {
-            let part = rest[range]
-            days = Set(names.indices.filter { part.contains(names[$0]) }.map { $0 + 1 })
-            rest.removeSubrange(range)
-        }
+        var rest = " " + raw + " "
+        let days = SpokenDays.take(from: &rest), day = SpokenDays.names.joined(separator: "|")
         rest = rest.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "^(?:for|to) (?!noon)", with: "at ", options: .regularExpression)
             .replacingOccurrences(of: " for (?=\\d|half|quarter|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)", with: " at ", options: .regularExpression)
             .replacingOccurrences(of: "\\bat (?=today|tomorrow|tonight|\(day))", with: "", options: .regularExpression)
@@ -197,7 +186,7 @@ final class Alarms {
             if !hasBackup { reply += " It rings only while I'm open. Notifications are off." }
             else if defaults?.bool(forKey: "explainedAlarms") == false {
                 defaults?.set(true, forKey: "explainedAlarms")
-                reply += " Leave me open and plugged in. Closed, I can only send a notification."
+                reply += " Keep me open and plugged in. If I'm closed you only get a notification, and that may not wake you."
             }
             return reply
         }

@@ -250,10 +250,17 @@ for (text, expected) in [
     ("Remove milk from the shopping list", .listRemove("shopping", ["milk"])), ("Clear my shopping list", .listClear("shopping")),
     ("Remember that I'm allergic to nuts", .remember("I'm allergic to nuts")), ("What do you know about me?", .recall),
     ("Forget that I'm allergic to nuts", .forget("I'm allergic to nuts")), ("Run the good night shortcut", .shortcut("good night")),
-    ("Remind me to call Mum in 20 minutes", .remind("call Mum", noon.addingTimeInterval(1200))), ("Remind me to water the plants", .remind("water the plants", nil))
+    ("Remind me to call Mum in 20 minutes", .remind("call Mum", noon.addingTimeInterval(1200))), ("Remind me to water the plants", .remind("water the plants", nil)),
+    ("Remind me to take out the bins every Monday at 8 pm", .remind("take out the bins", WakeAlarm.next(20, 0, [2], after: noon), every: [2])),
+    ("Remind me every day at 9 am to take my pills", .remind("take my pills", WakeAlarm.next(9, 0, Set(1...7), after: noon), every: Set(1...7))),
+    ("Remind me to call Aino every Friday", .remind("call Aino", WakeAlarm.next(9, 0, [6], after: noon), every: [6])),
+    ("Remind me to stretch on weekdays at 3 pm", .remind("stretch", WakeAlarm.next(15, 0, Set(2...6), after: noon), every: Set(2...6))),
+    ("Remind me to take my pills every day at nine", .remind("take my pills", WakeAlarm.next(9, 0, Set(1...7), after: noon), every: Set(1...7))),
+    ("Remind me to stretch every afternoon at five", .remind("stretch", WakeAlarm.next(17, 0, Set(1...7), after: noon), every: Set(1...7)))
 ] { precondition(AbilityCommand(text, now: noon) == expected, "\(text) → \(String(describing: AbilityCommand(text, now: noon)))") }
 for text in ["What's the weather going to do to my tomatoes?", "Remember when we talked about pens?", "Forget it", "What time is it in Tokyo?",
-             "Add two minutes to pasta", "Is my list too long for one trip?", "Forget my desk location", "Compare weather stations"] {
+             "Add two minutes to pasta", "Is my list too long for one trip?", "Forget my desk location", "Compare weather stations",
+             "Remind me to pay rent every month", "Remind me to call Mum every other Sunday", "Remind me every day in two weeks to run"] {
     precondition(AbilityCommand(text, now: noon) == nil, text)
 }
 // What was said, what remains, and days, hour and minute from Thursday 24 December, 14:00. Nil goes to a brain.
@@ -268,7 +275,7 @@ let whens: [(String, String?, Int, Int, Int)] = [
     ("to call in an hour and a half", "call", 0, 15, 30), ("to call in half an hour", "call", 0, 14, 30), ("to call in 1.5 hours", "call", 0, 15, 30),
     ("to call in one and a half hours", "call", 0, 15, 30), ("to call in 2 hours and 30 minutes", "call", 0, 16, 30), ("to call in two days at 9", "call", 2, 9, 0),
     ("to look at two houses on Friday", "look at two houses", 1, 9, 0), ("on Thursday to rest", "rest", 7, 9, 0), ("to buy milk on Monday evening at six", "buy milk", 4, 18, 0),
-    ("to call every day at nine", nil, 0, 0, 0), ("to call next week", nil, 0, 0, 0), ("to pay rent on the 5th", nil, 0, 0, 0), ("to call in a couple of hours", nil, 0, 0, 0),
+    ("to call every other day at nine", nil, 0, 0, 0), ("to call next week", nil, 0, 0, 0), ("to pay rent on the 5th", nil, 0, 0, 0), ("to call in a couple of hours", nil, 0, 0, 0),
     ("to call Mum 5 pm tomorrow", "call Mum", 1, 17, 0), ("to call Mum at a quarter to eight tomorrow", "call Mum", 1, 7, 45), ("to call Mum at twenty five past four", "call Mum", 0, 16, 25),
     ("to call Mum at a quarter past 7", "call Mum", 0, 19, 15), ("to call this evening at 8", "call", 0, 20, 0), ("to turn the heating on tomorrow at 7", "turn the heating on", 1, 7, 0),
     ("to call Mum around 5 tomorrow", nil, 0, 0, 0), ("to call Mum the day after tomorrow", nil, 0, 0, 0), ("to call Mum a week from Friday", nil, 0, 0, 0), ("to call Mum a week on Friday", nil, 0, 0, 0),
@@ -307,6 +314,7 @@ expect(await say(.weather(place: nil, tomorrow: false)), "Which town? Try “wha
 let forecast = await say(.weather(place: "Helsinki", tomorrow: false))
 precondition(forecast.hasPrefix("Helsinki: snow, ") && forecast.hasSuffix("80 percent chance of snow."), forecast)
 precondition(asked.isEmpty)
+precondition(Weather.Report.aloud("Oslo: snow, −3°C now, high of 2°C.") == "Oslo: snow, minus 3 degrees now, high of 2 degrees.")
 // Explained first. A no never reaches iOS.
 expect(await say(.events(tomorrow: true), false), "Okay, your calendar stays yours.")
 precondition(sample.access(.calendar) == .unasked && asked.count == 1)
@@ -391,6 +399,7 @@ precondition(pocket.merge(toPocket) && kitchen.merge(pocket.snapshot) && shown(p
 let sealed = try JSONDecoder().decode(PeerMessage.self, from: JSONEncoder().encode(PeerMessage.lists(kitchen.snapshot)))
 precondition(sealed == .lists(kitchen.snapshot))
 
+expect(await say(.remind("stretch", noon.addingTimeInterval(86400 * 400), every: Set(2...6))), "I'll remind you on weekdays at 2:00 PM: stretch.")
 // Alarms, said on Thursday 24 December at 14:00.
 struct FakeAlarmAlerts: AlarmAlerts { func set(_ alarm: WakeAlarm) async -> Bool { true }; func remove(_ alarm: WakeAlarm) {} }
 func wake(_ text: String, _ now: Date = noon) -> String {

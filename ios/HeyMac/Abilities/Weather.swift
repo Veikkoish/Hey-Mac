@@ -19,9 +19,15 @@ nonisolated struct Weather: Sendable {
 
         private static func degrees(_ celsius: Double) -> String {
             let value = Measurement(value: celsius, unit: UnitTemperature.celsius)
-            let local = Locale.current.measurementSystem == .us ? value.converted(to: .fahrenheit) : value
+            let isUS = Locale.current.measurementSystem == .us
+            let local = isUS ? value.converted(to: .fahrenheit) : value
             let whole = Int(local.value.rounded())
-            return (whole < 0 ? "minus \(-whole)" : "\(whole)") + " degrees"
+            return (whole < 0 ? "−\(-whole)" : "\(whole)") + (isUS ? "°F" : "°C")
+        }
+
+        /// “−3°C” on screen is “minus 3 degrees” out loud.
+        static func aloud(_ text: String) -> String {
+            text.replacingOccurrences(of: "°[CF]", with: " degrees", options: .regularExpression).replacingOccurrences(of: "−(?=\\d)", with: "minus ", options: .regularExpression)
         }
 
         /// WMO weather codes.

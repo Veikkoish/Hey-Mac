@@ -102,6 +102,7 @@ class SpeechSynthesizer: NSObject, ObservableObject {
 
     /// Speak the given text. Calls onComplete when playback finishes or is stopped.
     func speak(_ text: String, local: Bool = false, timer: Bool = false, onComplete: (() -> Void)? = nil) {
+        let text = Weather.Report.aloud(text)
         stop()
         self.onComplete = onComplete
         speakGeneration += 1

@@ -6,8 +6,9 @@ struct ListsView: View {
     @ObservedObject private var lists: Saved<KeptList>
     @EnvironmentObject private var link: PeerLink
     @Environment(\.scenePhase) private var scenePhase
-    /// Ticked off since this opened, so a slip of the thumb can be undone.
+    /// Ticked off lately, so a slip of the thumb can be undone.
     @State private var ticked: [String: [String]] = [:]
+    @State private var lastTick = Date.distantPast
     @State private var drafts: [String: String] = [:]
     @State private var naming = false
     @State private var newName = ""
@@ -19,6 +20,13 @@ struct ListsView: View {
         lists = keepsakes.lists
     }
 
+    private var peerName: String? {
+        #if DEBUG
+        if Launch.has("store") { return "Desk" }
+        #endif
+        return link.peer?.name
+    }
+
     /// Shopping is always there and always first.
     private var names: [String] {
         let others = Set(lists.items.map(\.name) + started + ticked.keys).subtracting(["shopping"])
@@ -27,20 +35,25 @@ struct ListsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ScrollViewReader { page in List {
                 ForEach(names, id: \.self) { name in section(name) }
                 Section {} footer: {
-                    Text(link.peer.map { "Shared with \($0.name). Say “add milk to my shopping list” there and it shows up here." }
-                         ?? "Pair a desk and these lists are the same on both.").foregroundStyle(Color.quiet)
+                    Text(peerName.map { "Shared with \($0). Say “add milk to my shopping list” there and it shows up here." }
+                         ?? "Pair your desk iPhone to share these lists with it.").foregroundStyle(Color.quiet)
                 }
             }
+            // The row to type in stays above the keyboard.
+            .onChange(of: typing) {
+                guard let typing else { return }
+                Task { try? await Task.sleep(for: .milliseconds(400)); withAnimation { page.scrollTo("add-" + typing, anchor: .center) } }
+            } }
             .navigationTitle("Lists")
-            // Yesterday's shopping doesn't need to stay around crossed out.
-            .onDisappear { ticked = [:] }
-            .onChange(of: scenePhase) { if scenePhase == .background { ticked = [:] } }
+            // Stays through a trip to the shop, but not until the next one.
+            .onAppear(perform: tidy)
+            .onChange(of: scenePhase) { if scenePhase == .active { tidy() } }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("New list", systemImage: "plus") { newName = ""; naming = true } }
+                ToolbarItem(placement: .topBarTrailing) { Button("New list") { newName = ""; naming = true } }
             }
             .alert("New list", isPresented: $naming) {
                 TextField("Name, such as packing", text: $newName)
@@ -62,6 +75,7 @@ struct ListsView: View {
             ForEach(items, id: \.self) { item in
                 row(item, isDone: false) {
                     ticked[name, default: []].append(item)
+                    lastTick = Date()
                     _ = keepsakes.remove([item], from: name)
                 }
             }
@@ -78,8 +92,11 @@ struct ListsView: View {
                     .onSubmit { add(name) }
                     .accessibilityIdentifier("add-\(name)")
             }
+            .id("add-\(name)")
         } header: { Text(name.capitalizedFirst).accessibilityAddTraits(.isHeader) }
     }
+
+    private func tidy() { if lastTick.timeIntervalSinceNow < -2 * 3600 { ticked = [:] } }
 
     private func add(_ name: String) {
         let text = (drafts[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

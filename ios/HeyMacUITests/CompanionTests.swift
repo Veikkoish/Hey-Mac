@@ -106,20 +106,20 @@ final class CompanionTests: AppFlow {
     func testPairingWithoutTheCamera() {
         launch("fresh,companion,camera-ask")
         tap(app.tabBars.buttons["Settings"])
-        tap("Pair desk")
+        tap("Pair desk iPhone")
         see(text("No pictures are taken"))
         shot("Camera explained")
         app.terminate()
         launch("companion,camera-denied")
         tap(app.tabBars.buttons["Settings"])
-        tap("Pair desk")
+        tap("Pair desk iPhone")
         see(text("Camera access is off"))
         see(button("Open iPhone Settings"))
         XCTAssertTrue(text("Share code").exists)
         shot("Camera denied")
         checkTargets()
         tap("Cancel")
-        see(button("Pair desk"))
+        see(button("Pair desk iPhone"))
     }
 
     func testChatStreamsAndIsKept() {
@@ -172,7 +172,7 @@ final class CompanionTests: AppFlow {
         ask("What's the weather in Helsinki?")
         see(text("Helsinki: snow"))
         ask("Remind me to call Aino")
-        see(text("Let me use your reminders?"))
+        see(text("Use your reminders?"))
         shot("Chat permission explained")
         tap("Continue")
         see(text("Remind you: call Aino?"))
@@ -250,7 +250,7 @@ final class CompanionTests: AppFlow {
     func testEmptyInboxAndPairingLink() {
         launch("fresh,companion")
         tap(app.tabBars.buttons["From desk"])
-        see(text("Nothing paired yet"))
+        see(text("No desk iPhone yet"))
         shot("From desk empty")
         let key = String(repeating: "A", count: 42) + "E"
         let url = URL(string: "heymac://pair?v=1&r=http://localhost:9&m=\(String(repeating: "m", count: 22))&k=\(key)&s=\(key)&n=Kitchen%20desk")!
@@ -261,7 +261,7 @@ final class CompanionTests: AppFlow {
         see(item("pair-problem"), 20)
         shot("Pairing relay not reachable")
         tap("Cancel")
-        see(text("Nothing paired yet"))
+        see(text("No desk iPhone yet"))
         openLink(URL(string: url.absoluteString.replacingOccurrences(of: "v=1&r=http://localhost:9", with: "v=2"))!)
         see(text("Keep both iPhones on the same Wi-Fi"))
         shot("Pairing link, same Wi-Fi")

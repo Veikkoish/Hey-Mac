@@ -6,7 +6,8 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
     case time, date
     case weather(place: String?, tomorrow: Bool)
     case events(tomorrow: Bool), nextEvent, reminders
-    case remind(String, Date?)
+    /// `every`: weekdays it repeats on, 1 is Sunday.
+    case remind(String, Date?, every: Set<Int> = [])
     case listAdd(String, [String]), listRead(String), listRemove(String, [String]), listClear(String)
     case remember(String), recall, forget(String)
     case brief
@@ -44,8 +45,18 @@ nonisolated enum AbilityCommand: Equatable, Sendable {
         } else if match("(?:when is|when's|what is|what's) my next (?:meeting|event|appointment)") != nil { self = .nextEvent }
         else if match("(?:\(what)|show|list|read|check|do i have any) (?:my |on my )?(?:open )?reminders?(?: (?:for )?today)?") != nil { self = .reminders }
         else if let p = match("(?:remind me|set a reminder|add a reminder|create a reminder) (?!\(question))(.+)") {
-            guard let (what, when) = SpokenTime.split(p[0], now: now) else { return nil }
-            self = .remind(what, when)
+            var rest = " " + p[0] + " "
+            let days = SpokenDays.take(from: &rest, strict: true)
+            // “Every other week” or “every month” takes a brain.
+            guard rest.range(of: #"(?i)\b(?:every|each|weekly|monthly|yearly)\b"#, options: .regularExpression) == nil,
+                  days.isEmpty || rest.range(of: #"(?i)\bin .+ (?:min|minute|hour|day|week)s?\b"#, options: .regularExpression) == nil else { return nil }
+            // A bare “nine” that repeats is nine in the morning and “five” is in the afternoon, whenever it is said.
+            let start = days.isEmpty ? now : Calendar.current.startOfDay(for: now).addingTimeInterval(7 * 3600 - 60)
+            guard let (what, when) = SpokenTime.split(rest.trimmingCharacters(in: .whitespaces), now: start) else { return nil }
+            guard !days.isEmpty else { self = .remind(what, when); return }
+            // Without a time, nine in the morning. The question on screen says so.
+            let time = when.map { Calendar.current.dateComponents([.hour, .minute], from: $0) }
+            self = .remind(what, WakeAlarm.next(time?.hour ?? 9, time?.minute ?? 0, days, after: now), every: days)
         } else if let p = match("(?:add|put) (.+) (?:to|on) " + list) {
             // “Add ten minutes to the pasta list” is somebody else's problem.
             self = .listAdd(name(p[1]), Self.items(p[0]))

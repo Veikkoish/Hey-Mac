@@ -10,7 +10,7 @@ protocol Agenda {
     /// The first thing with a time in the next two weeks.
     func next() throws -> AgendaEvent?
     func reminders() async throws -> [AgendaReminder]
-    func remind(_ what: String, at date: Date?) throws
+    func remind(_ what: String, at date: Date?, every days: Set<Int>) throws
 }
 
 nonisolated enum AgendaKind: String, Sendable { case calendar, reminders }
@@ -67,7 +67,7 @@ final class SystemAgenda: Agenda {
         }
     }
 
-    func remind(_ what: String, at date: Date?) throws {
+    func remind(_ what: String, at date: Date?, every days: Set<Int>) throws {
         let item = EKReminder(eventStore: store)
         item.title = what
         guard let list = store.defaultCalendarForNewReminders() else { throw CocoaError(.fileNoSuchFile) }
@@ -75,6 +75,11 @@ final class SystemAgenda: Agenda {
         if let date {
             item.dueDateComponents = Calendar.current.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute], from: date)
             item.addAlarm(EKAlarm(absoluteDate: date))
+            if days.count == 7 { item.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)) }
+            else if !days.isEmpty {
+                item.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, daysOfTheWeek: days.sorted().compactMap { EKWeekday(rawValue: $0).map { EKRecurrenceDayOfWeek($0) } },
+                                                       daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil))
+            }
         }
         try store.save(item, commit: true)
     }
