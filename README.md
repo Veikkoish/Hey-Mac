@@ -64,3 +64,10 @@ animations/     The first drafts of the face
 
 [App development](ios/README.md) · [Contribute](CONTRIBUTING.md) ·
 [Its character](docs/CHARACTER.md) · [How it's built](docs/PRODUCT_PLAN.md)
+
+## License
+
+The code is [MIT](LICENSE). The printable parts in `hardware/` are
+[CC BY-NC-SA 4.0](hardware/LICENSE.md): free to print, share and change, but not to sell.
+
+A hobby project, not affiliated with or endorsed by Apple.
