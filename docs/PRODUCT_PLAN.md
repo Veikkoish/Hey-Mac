@@ -2,9 +2,8 @@
 
 Turn the desk prototype into an open-source app people run with their own API
 keys. One binary, two roles: **desk** (the face) and **companion** (chat and
-notifications on an everyday iPhone). Work happens on `app-store-roles`.
-[UX drafts](ux/README.md) · [relay and self-hosting](../relay/README.md) ·
-[review and commit rules](IMPLEMENTATION_PLAN.md#milestone-review-and-fixes)
+notifications on an everyday iPhone).
+[UX drafts](ux/README.md) · [relay and self-hosting](../relay/README.md)
 
 ## Phases
 
@@ -23,8 +22,6 @@ companion receives it, with a verified key-free Release build.
 
 ## Decisions
 
-Decisions made without Veikko. Each is worth a second look.
-
 1. **The companion runs its own brain with its own key.** Chat keeps working
    when the desk is off. The alternative, routing chat through the desk, needs
    both devices online. A remote brain can still be added later.
@@ -42,7 +39,7 @@ Decisions made without Veikko. Each is worth a second look.
    show real text later.
 6. **Relay is dependency-free Node with long polling.** Nothing to audit or
    update except Node. Works through ordinary reverse proxies.
-7. **Pushover stays in Debug builds only**, for Veikko's current setup.
+7. **Pushover stays in Debug builds only.**
 8. **Models are Haiku 5.5, and Sonnet 5.6 for harder requests.** Sonnet 5.6
    rejects a forced tool choice, so Haiku always starts a place search. Tested
    with scripted answers only, never against the live API.
